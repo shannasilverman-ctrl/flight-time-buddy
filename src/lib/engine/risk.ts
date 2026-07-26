@@ -252,9 +252,12 @@ export function riskProfile(result: TimelineResult): RiskProfile {
   const earlier = Math.round(Math.max(20, result.totalMinutes * 0.22));
 
   return {
-    tighter: option(result, -later, 'Cutting it fine', 'Leave later and accept the risk.'),
+    // Short labels on purpose: these sit in a narrow row beside a time and a
+    // risk phrase, and anything longer either wraps or truncates on a 375px
+    // screen. The description carries the nuance.
+    tighter: option(result, -later, 'Tight', 'Leave later and accept the risk.'),
     recommended: option(result, 0, 'Recommended', 'Our answer for a normal day.'),
-    safer: option(result, earlier, 'Relaxed', 'Buy the risk down. Expect to wait at the gate.'),
+    safer: option(result, earlier, 'Relaxed', 'Buy the risk down — expect to wait at the gate.'),
   };
 }
 

@@ -192,43 +192,59 @@ export function TimelineView({
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               If you'd rather leave
             </p>
-            <div
-              className={cn(
-                'grid gap-2',
-                showTighter ? 'grid-cols-3' : 'grid-cols-2',
-              )}
-            >
+            {/* Rows, not columns.
+                Three cards across 375px gave each label ~105px, so
+                "Cutting it fine" broke over two lines and "worse than 1 in 3"
+                snapped mid-phrase. A row gives every option the full width,
+                puts the times in a scannable column, and never wraps. */}
+            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
               {(showTighter
                 ? [risk.tighter, risk.recommended, risk.safer]
                 : [risk.recommended, risk.safer]
               ).map((o) => {
                 const isRec = o.label === 'Recommended';
                 return (
-                  <div
+                  <li
                     key={o.label}
                     className={cn(
-                      'rounded-xl px-2.5 py-2 text-center',
-                      isRec ? 'bg-primary-soft' : 'bg-muted',
+                      'flex items-center gap-3 px-3.5 py-2.5',
+                      isRec ? 'bg-primary-soft' : 'bg-surface',
                     )}
                   >
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      {o.label}
-                    </p>
-                    <p
+                    <span
                       className={cn(
-                        'tnum text-sm font-bold',
+                        // whitespace-nowrap because "11:37 PM" sat exactly on
+                        // the wrap boundary and broke across two lines.
+                        'tnum w-[5.25rem] shrink-0 whitespace-nowrap text-base font-bold',
                         isRec ? 'text-primary' : 'text-foreground',
                       )}
                     >
                       {formatClock(o.leaveBy)}
-                    </p>
-                    <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">
-                      {describeRisk(o.risk)}
-                    </p>
-                  </div>
+                    </span>
+                    {/* Label above, odds beneath — a single row could not hold
+                        both without truncating one of them. */}
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={cn(
+                          'block text-sm leading-tight',
+                          isRec ? 'font-semibold text-foreground' : 'text-foreground',
+                        )}
+                      >
+                        {o.label}
+                      </span>
+                      <span className="mt-0.5 block text-xs leading-tight text-muted-foreground">
+                        {describeRisk(o.risk)}
+                      </span>
+                    </span>
+                    {isRec ? (
+                      <span className="shrink-0 rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary-foreground">
+                        Ours
+                      </span>
+                    ) : null}
+                  </li>
                 );
               })}
-            </div>
+            </ul>
             <p className="text-[11px] leading-snug text-muted-foreground">
               Rough odds of arriving too late to board.{' '}
               {showTighter
