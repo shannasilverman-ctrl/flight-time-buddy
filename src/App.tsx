@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plane, Bookmark, Sun, Moon, ArrowLeft } from 'lucide-react';
+import { Bookmark, Sun, Moon, ArrowLeft } from 'lucide-react';
 import {
   estimateQuick,
   estimateDetailed,
@@ -265,9 +265,16 @@ export default function App() {
               <ArrowLeft className="h-5 w-5" />
             </button>
           ) : (
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary">
-              <Plane className="h-5 w-5 text-primary-foreground" />
-            </span>
+            // The real mark, not a stock plane glyph. The app previously
+            // shipped a clock favicon AND a lucide Plane in the header —
+            // two different clichés for one product.
+            <img
+              src="/favicon.svg"
+              alt=""
+              width={44}
+              height={44}
+              className="h-11 w-11 shrink-0 rounded-xl"
+            />
           )}
 
           <div className="min-w-0 flex-1">

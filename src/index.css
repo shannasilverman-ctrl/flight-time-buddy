@@ -12,20 +12,29 @@
 
 @layer base {
   :root {
-    --background: 220 30% 98%;
-    --surface: 0 0% 100%;
-    --surface-raised: 220 40% 99%;
-    --foreground: 224 45% 12%;
-    --muted: 220 20% 94%;
-    --muted-foreground: 220 12% 44%;
+    /* Warm paper, not cool blue-grey. The 5am kitchen, not a dashboard. */
+    --background: 40 42% 96%;
+    --surface: 40 50% 99%;
+    --surface-raised: 0 0% 100%;
+    --foreground: 246 28% 14%;
+    --muted: 38 24% 91%;
+    --muted-foreground: 246 10% 38%;
 
-    --primary: 231 60% 52%;
-    --primary-foreground: 0 0% 100%;
-    --primary-soft: 231 70% 95%;
+    /*
+     * Vermillion, deliberately NOT indigo-600.
+     * hsl(231 60% 52%) is Tailwind's default accent — the single most
+     * over-used colour on the web and an instant "unstyled template" tell.
+     * This is drawn from the logo's minute hand, darkened until it clears
+     * 4.5:1 on paper for text use.
+     */
+    --primary: 10 70% 47%;
+    --primary-foreground: 40 50% 99%;
+    --primary-soft: 14 78% 93%;
 
-    --accent: 32 95% 50%;
-    --accent-foreground: 25 60% 12%;
-    --accent-soft: 38 100% 94%;
+    /* The bright coral is reserved for NOW — urgency, never chrome. */
+    --accent: 13 100% 66%;
+    --accent-foreground: 246 40% 12%;
+    --accent-soft: 16 92% 92%;
 
     --success: 158 64% 38%;
     --warning: 38 92% 46%;
@@ -33,25 +42,25 @@
 
     --border: 220 18% 88%;
     --input: 220 20% 96%;
-    --ring: 231 60% 52%;
+    --ring: 10 70% 47%;
 
     --radius: 1rem;
 
-    --shadow-card: 0 1px 2px hsl(224 45% 12% / 0.04), 0 8px 24px -8px hsl(224 45% 12% / 0.10);
-    --shadow-lift: 0 2px 4px hsl(224 45% 12% / 0.06), 0 16px 40px -12px hsl(231 60% 40% / 0.22);
+    --shadow-card: 0 1px 2px hsl(246 28% 14% / 0.04), 0 8px 24px -8px hsl(246 28% 14% / 0.09);
+    --shadow-lift: 0 2px 4px hsl(246 28% 14% / 0.06), 0 16px 40px -12px hsl(246 30% 20% / 0.18);
   }
 
   .dark {
-    --background: 226 40% 7%;
-    --surface: 226 32% 11%;
-    --surface-raised: 226 30% 14%;
-    --foreground: 220 30% 96%;
-    --muted: 226 24% 18%;
-    --muted-foreground: 220 14% 65%;
+    --background: 246 32% 7%;
+    --surface: 246 26% 11%;
+    --surface-raised: 246 24% 14%;
+    --foreground: 40 30% 95%;
+    --muted: 246 20% 18%;
+    --muted-foreground: 246 12% 66%;
 
-    --primary: 231 82% 70%;
-    --primary-foreground: 226 45% 10%;
-    --primary-soft: 231 40% 20%;
+    --primary: 14 100% 70%;
+    --primary-foreground: 246 40% 10%;
+    --primary-soft: 12 40% 20%;
 
     --accent: 36 100% 60%;
     /**
@@ -73,7 +82,7 @@
 
     --border: 226 22% 22%;
     --input: 226 26% 17%;
-    --ring: 231 82% 70%;
+    --ring: 14 100% 70%;
 
     --shadow-card: 0 1px 2px hsl(0 0% 0% / 0.30), 0 8px 24px -8px hsl(0 0% 0% / 0.50);
     --shadow-lift: 0 2px 4px hsl(0 0% 0% / 0.36), 0 16px 40px -12px hsl(0 0% 0% / 0.60);
