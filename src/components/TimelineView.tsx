@@ -120,6 +120,60 @@ export function TimelineView({
             </span>
           </div>
 
+          {/* The hard deadlines. These are the numbers that actually make
+              people miss flights, so they get their own block rather than
+              being buried in the step list. */}
+          <div className="space-y-2 rounded-xl bg-muted/60 px-3.5 py-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {result.airline.name} deadlines
+            </p>
+            {result.bagDropDeadline ? (
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span
+                  className={cn(
+                    'flex items-center gap-1.5',
+                    result.binding === 'bag-drop'
+                      ? 'font-semibold text-foreground'
+                      : 'text-muted-foreground',
+                  )}
+                >
+                  <Luggage className="h-3.5 w-3.5" /> Bags accepted until
+                </span>
+                <span className="tnum font-semibold text-foreground">
+                  {formatClock(result.bagDropDeadline)}
+                </span>
+              </div>
+            ) : null}
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span
+                className={cn(
+                  'flex items-center gap-1.5',
+                  result.binding === 'boarding'
+                    ? 'font-semibold text-foreground'
+                    : 'text-muted-foreground',
+                )}
+              >
+                <Plane className="h-3.5 w-3.5" /> Boarding begins
+              </span>
+              <span className="tnum font-semibold text-foreground">
+                {formatClock(result.boardingAt)}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="flex items-center gap-1.5 text-muted-foreground">
+                <AlertTriangle className="h-3.5 w-3.5" /> Gate closes
+              </span>
+              <span className="tnum font-semibold text-danger">
+                {formatClock(result.gateCloseAt)}
+              </span>
+            </div>
+            <p className="border-t border-border pt-2 text-xs text-muted-foreground">
+              {result.binding === 'bag-drop'
+                ? 'Your bag drop cutoff is what sets this time — it closes before boarding does.'
+                : 'Getting to the gate is what sets this time.'}
+            </p>
+          </div>
+
           {result.airport ? (
             <p className="flex items-start gap-2 text-xs text-muted-foreground">
               <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />

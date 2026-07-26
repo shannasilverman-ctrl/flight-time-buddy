@@ -105,6 +105,15 @@ export interface TimelineStep {
   description: string;
 }
 
+/**
+ * Which hard deadline determined the leave-by time.
+ *
+ * Airlines enforce two separate cutoffs and the earlier one wins. Telling the
+ * traveller WHICH one is driving their timeline is genuinely useful: "your bag
+ * drop closes at 1:45" is actionable in a way that a bare time is not.
+ */
+export type BindingConstraint = 'bag-drop' | 'boarding';
+
 export interface TimelineResult {
   steps: TimelineStep[];
   /** When to walk out the door. Equals steps[0].at. */
@@ -115,6 +124,21 @@ export interface TimelineResult {
   totalMinutes: number;
   /** Resolved airport profile, if one matched. */
   airport: import('./airports').AirportProfile | null;
+  /** Resolved airline profile driving the cutoffs. */
+  airline: import('./airlines').AirlineProfile;
+  /** Which deadline set the leave-by time. */
+  binding: BindingConstraint;
+  /** Absolute deadline: bags must be accepted by this moment (null if no checked bags). */
+  bagDropDeadline: Date | null;
+  /** Absolute deadline: you must be at the gate by this moment. */
+  gateCloseAt: Date;
+  /** When boarding is expected to begin. */
+  boardingAt: Date;
+  /**
+   * False when the computed leave-by is already in the past relative to a
+   * supplied "now" — i.e. the trip as described cannot be made.
+   */
+  feasible: boolean;
 }
 
 /** Detailed-mode input. */
@@ -139,4 +163,9 @@ export interface QuickInput {
    * the default reproduces the original result exactly.
    */
   travelMinutes?: number;
+  /** Optional airline code, so quick mode can use real cutoffs when known. */
+  airlineCode?: string;
+  /** Whether checked bags are involved — changes which deadline binds. */
+  hasCheckedBags?: boolean;
+  isInternational?: boolean;
 }

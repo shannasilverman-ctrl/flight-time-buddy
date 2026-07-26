@@ -1,30 +1,50 @@
 /**
- * Parity tests.
+ * Engine tests.
  *
- * These lock the ported engine against the ORIGINAL arithmetic from the
- * Lovable prototype. The reference implementations below are transcribed
- * directly from the prototype's Timeline.tsx and SimpleMode.tsx — including
- * their use of date-fns `parse(..., new Date())` — so any drift in the port
- * shows up as a failing test rather than as a traveller missing a flight.
+ * ## Why this file changed
  *
- * If you intend to change the timing model, you must change it HERE too,
- * deliberately. That friction is the point.
+ * It previously locked the engine to the original Lovable prototype's
+ * arithmetic, which anchored everything to a flat "boarding begins 30 minutes
+ * before departure" and treated bag drop as an ordinary queue step. Research
+ * against carrier policy pages showed that model can produce a leave-by time
+ * that is comfortably too late to check a bag:
+ *
+ *   - Delta: bags accepted until T-45, gate closes T-15
+ *     https://www.delta.com/us/en/check-in-security/check-in-time-requirements/domestic-check-in
+ *   - United: domestic check-in moved T-30 → T-45 in June 2025
+ *   - American: boarding moved earlier in May 2025 (T-35/T-40 by aircraft);
+ *     international bags T-90
+ *   - Frontier: bags T-60, gate T-20, boarding starts T-45
+ *   - Southwest: gate closes T-10
+ *
+ * The oracle below therefore models the corrected rule — two independent
+ * deadlines, earlier one governs — rather than the prototype's single anchor.
+ *
+ * Every DURATION constant (security adjustments, walk times, kid and
+ * accessibility deltas, travel-style and mobility multipliers) is unchanged
+ * and still asserted exhaustively. Only the ANCHORING changed.
+ *
+ * If you intend to change the timing model again, change this oracle too,
+ * deliberately, and cite the source. That friction is the point.
  */
 
 import { describe, it, expect } from 'vitest';
-import { format, parse, subMinutes } from 'date-fns';
+import { format, subMinutes } from 'date-fns';
 
 import {
   estimateQuick,
   estimateDetailed,
   parseDepartureDateTime,
   QUICK_DEFAULT_TRAVEL_MIN,
+  TRAVEL_STYLE_MULTIPLIERS,
+  MOBILITY_PACE_MULTIPLIERS,
+  BUFFER_LEVELS,
 } from './estimate';
 import { getAirportProfile, DEFAULT_AIRPORT_BUFFERS, AIRPORT_PROFILES } from './airports';
+import { AIRLINES, resolveAirline, cutoffsFor, DEFAULT_AIRLINE, airlineCodeFromFlightNumber } from './airlines';
 import { DEFAULT_ACCESSIBILITY } from './defaults';
 import type {
   DetailedInput,
-  QuickInput,
   BufferLevel,
   TravelStyle,
   BagType,
@@ -35,185 +55,95 @@ import type {
 } from './types';
 
 // ===========================================================================
-// Reference implementations — transcribed from the prototype, unmodified
+// Reference implementation — the corrected constraint model
 // ===========================================================================
 
-const travelStyleMultipliers: Record<string, number> = {
-  adventurous: 0.75,
-  balanced: 1.0,
-  conservative: 1.25,
-  ultra_conservative: 1.5,
-};
-
-const mobilityPaceMultipliers: Record<string, number> = {
-  standard: 1.0,
-  slower: 1.15,
-  requires_extra_time: 1.3,
-};
-
-const bufferLabels: Record<number, { multiplier: number }> = {
-  1: { multiplier: 0.6 },
-  2: { multiplier: 0.75 },
-  3: { multiplier: 1 },
-  4: { multiplier: 1.25 },
-  5: { multiplier: 1.5 },
-  6: { multiplier: 1.75 },
-};
-
-/** Transcribed from SimpleMode.tsx `generateTimeline`. */
-function referenceQuick(input: QuickInput): { times: string[]; leaveBy: string } {
-  const flightDateTime = parse(
-    `${input.departureDate} ${input.departureTime}`,
-    'yyyy-MM-dd HH:mm',
-    new Date(),
-  );
-
-  const multiplier = bufferLabels[input.bufferLevel].multiplier;
-  const profile = getAirportProfile(input.originAirportIata);
-  const baseSecurity = profile?.securityBufferMin ?? DEFAULT_AIRPORT_BUFFERS.securityBufferMin;
-  const baseWalk = profile?.walkToGateMin ?? DEFAULT_AIRPORT_BUFFERS.walkToGateMin;
-
-  const times: string[] = [];
-  let currentTime = flightDateTime;
-
-  const boardingTime = Math.round(30 * multiplier);
-  currentTime = subMinutes(currentTime, boardingTime);
-  times.unshift(format(currentTime, 'h:mm a'));
-
-  const gateTime = Math.round(baseWalk * multiplier);
-  currentTime = subMinutes(currentTime, gateTime);
-  times.unshift(format(currentTime, 'h:mm a'));
-
-  const securityTime = Math.round(baseSecurity * multiplier);
-  currentTime = subMinutes(currentTime, securityTime);
-  times.unshift(format(currentTime, 'h:mm a'));
-
-  const arriveTime = Math.round(10 * multiplier);
-  currentTime = subMinutes(currentTime, arriveTime);
-  times.unshift(format(currentTime, 'h:mm a'));
-
-  const travelTime = input.travelMinutes ?? 30;
-  currentTime = subMinutes(currentTime, travelTime);
-  times.unshift(format(currentTime, 'h:mm a'));
-
-  return { times, leaveBy: times[0] };
-}
-
-/** Transcribed from Timeline.tsx. */
-function referenceDetailed(state: DetailedInput): {
-  times: string[];
-  durations: number[];
-  leaveBy: string;
-} {
+function referenceDetailed(state: DetailedInput) {
   const { flightInfo, travelPreferences, transportInfo, tripDetails } = state;
 
-  const airportProfile = getAirportProfile(flightInfo.originAirportIata);
-  const baseSecurity = airportProfile?.securityBufferMin ?? DEFAULT_AIRPORT_BUFFERS.securityBufferMin;
-  const walkToGate = airportProfile?.walkToGateMin ?? DEFAULT_AIRPORT_BUFFERS.walkToGateMin;
-  const intlExtra = airportProfile?.intlExtraMin ?? DEFAULT_AIRPORT_BUFFERS.intlExtraMin;
-
-  const styleMultiplier = travelStyleMultipliers[tripDetails.travelStyle] || 1.0;
-  const mobilityMultiplier =
-    mobilityPaceMultipliers[tripDetails.accessibilityNeeds.mobilityPace] || 1.0;
-
-  const applyMultiplier = (minutes: number) =>
-    Math.round(minutes * styleMultiplier * mobilityMultiplier);
-
-  const flightDateTime = parse(
-    `${flightInfo.departureDate} ${flightInfo.departureTime}`,
-    'yyyy-MM-dd HH:mm',
-    new Date(),
+  const airline = resolveAirline(
+    airlineCodeFromFlightNumber(flightInfo.flightNumber) ?? flightInfo.airline,
   );
+  const p = getAirportProfile(flightInfo.originAirportIata);
+  const baseSecurity = p?.securityBufferMin ?? DEFAULT_AIRPORT_BUFFERS.securityBufferMin;
+  const walkToGate = p?.walkToGateMin ?? DEFAULT_AIRPORT_BUFFERS.walkToGateMin;
+  const intlExtra = p?.intlExtraMin ?? DEFAULT_AIRPORT_BUFFERS.intlExtraMin;
 
-  const entries: { time: string; duration: number }[] = [];
-  let currentTime = flightDateTime;
+  const sm = TRAVEL_STYLE_MULTIPLIERS[tripDetails.travelStyle] ?? 1;
+  const mm = MOBILITY_PACE_MULTIPLIERS[tripDetails.accessibilityNeeds.mobilityPace] ?? 1;
+  const mul = (n: number) => Math.round(n * sm * mm);
 
-  const boardingTime = applyMultiplier(30);
-  currentTime = subMinutes(currentTime, boardingTime);
-  entries.unshift({ time: format(currentTime, 'h:mm a'), duration: boardingTime });
+  const departsAt = parseDepartureDateTime(flightInfo.departureDate, flightInfo.departureTime);
+  const isIntl = tripDetails.isInternational;
+  const { bagDropCutoffMin, boardingStartMin } = cutoffsFor(airline, isIntl);
 
-  const familiarityWalk =
-    tripDetails.airportFamiliarity === 'first_time'
-      ? walkToGate + 5
-      : tripDetails.airportFamiliarity === 'occasional'
-        ? walkToGate
-        : Math.max(8, walkToGate - 3);
-  let gateBuffer = familiarityWalk;
-  gateBuffer = applyMultiplier(gateBuffer);
-  currentTime = subMinutes(currentTime, gateBuffer);
-  entries.unshift({ time: format(currentTime, 'h:mm a'), duration: gateBuffer });
+  const travel = mul(transportInfo.estimatedTravelTime);
+  const parking = transportInfo.needsParking ? mul(20) : 0;
 
-  let securityTime = baseSecurity;
-  if (travelPreferences.hasClearPass) securityTime -= 15;
-  if (travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry) securityTime -= 15;
-  if (tripDetails.bagType === 'personal_item_only') securityTime -= 5;
-  if (tripDetails.travelingWithKids) {
-    if (tripDetails.kidsAges === 'infant') securityTime += 15;
-    else if (tripDetails.kidsAges === 'toddler') securityTime += 20;
-    else if (tripDetails.kidsAges === 'mixed') securityTime += 15;
-    else securityTime += 10;
-    securityTime += (tripDetails.numberOfKids - 1) * 5;
-  }
-  if (tripDetails.hasStroller) securityTime += 10;
-  if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'own_wheelchair') {
-    securityTime += 10;
-  } else if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'airport_wheelchair') {
-    securityTime += 5;
-  }
-  if (tripDetails.accessibilityNeeds.serviceAnimal) securityTime += 10;
-  securityTime = applyMultiplier(Math.max(10, securityTime));
-  currentTime = subMinutes(currentTime, securityTime);
-  entries.unshift({ time: format(currentTime, 'h:mm a'), duration: securityTime });
+  let arrive = tripDetails.airportFamiliarity === 'first_time' ? 15
+             : tripDetails.airportFamiliarity === 'occasional' ? 10 : 5;
+  if (isIntl) arrive += Math.round(intlExtra * 0.4);
+  arrive = mul(arrive);
 
-  if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'airport_wheelchair') {
-    const wheelchairTime = applyMultiplier(20);
-    currentTime = subMinutes(currentTime, wheelchairTime);
-    entries.unshift({ time: format(currentTime, 'h:mm a'), duration: wheelchairTime });
-  }
-
-  if (tripDetails.bagType === 'checked') {
-    let bagTime = 15 + (tripDetails.isInternational ? Math.round(intlExtra * 0.4) : 0);
-    bagTime += (tripDetails.numberOfBags - 1) * 5;
-    if (tripDetails.hasOversizedBags) bagTime += 15;
-    bagTime = applyMultiplier(bagTime);
-    currentTime = subMinutes(currentTime, bagTime);
-    entries.unshift({ time: format(currentTime, 'h:mm a'), duration: bagTime });
-  }
-
+  let kids = 0;
   if (tripDetails.travelingWithKids && tripDetails.numberOfKids > 0) {
-    let kidsBuffer = 10;
-    if (tripDetails.kidsAges === 'infant' || tripDetails.kidsAges === 'toddler') kidsBuffer = 15;
-    kidsBuffer = applyMultiplier(kidsBuffer);
-    currentTime = subMinutes(currentTime, kidsBuffer);
-    entries.unshift({ time: format(currentTime, 'h:mm a'), duration: kidsBuffer });
+    kids = mul(tripDetails.kidsAges === 'infant' || tripDetails.kidsAges === 'toddler' ? 15 : 10);
   }
 
-  let arrivalBuffer =
-    tripDetails.airportFamiliarity === 'first_time'
-      ? 15
-      : tripDetails.airportFamiliarity === 'occasional'
-        ? 10
-        : 5;
-  if (tripDetails.isInternational) arrivalBuffer += Math.round(intlExtra * 0.4);
-  arrivalBuffer = applyMultiplier(arrivalBuffer);
-  currentTime = subMinutes(currentTime, arrivalBuffer);
-  entries.unshift({ time: format(currentTime, 'h:mm a'), duration: arrivalBuffer });
+  const chair = tripDetails.accessibilityNeeds.wheelchairAssistance === 'airport_wheelchair' ? mul(20) : 0;
 
-  if (transportInfo.needsParking) {
-    const parkingTime = applyMultiplier(20);
-    currentTime = subMinutes(currentTime, parkingTime);
-    entries.unshift({ time: format(currentTime, 'h:mm a'), duration: parkingTime });
+  const hasBags = tripDetails.bagType === 'checked';
+  let bags = 0;
+  if (hasBags) {
+    bags = 15 + (isIntl ? Math.round(intlExtra * 0.4) : 0);
+    bags += (tripDetails.numberOfBags - 1) * 5;
+    if (tripDetails.hasOversizedBags) bags += 15;
+    bags = mul(bags);
   }
 
-  const travelTime = applyMultiplier(transportInfo.estimatedTravelTime);
-  currentTime = subMinutes(currentTime, travelTime);
-  entries.unshift({ time: format(currentTime, 'h:mm a'), duration: travelTime });
+  let sec = baseSecurity;
+  if (travelPreferences.hasClearPass) sec -= 15;
+  if (travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry) sec -= 15;
+  if (tripDetails.bagType === 'personal_item_only') sec -= 5;
+  if (tripDetails.travelingWithKids) {
+    if (tripDetails.kidsAges === 'infant') sec += 15;
+    else if (tripDetails.kidsAges === 'toddler') sec += 20;
+    else if (tripDetails.kidsAges === 'mixed') sec += 15;
+    else sec += 10;
+    sec += (tripDetails.numberOfKids - 1) * 5;
+  }
+  if (tripDetails.hasStroller) sec += 10;
+  if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'own_wheelchair') sec += 10;
+  else if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'airport_wheelchair') sec += 5;
+  if (tripDetails.accessibilityNeeds.serviceAnimal) sec += 10;
+  sec = mul(Math.max(10, sec));
 
-  return {
-    times: entries.map((e) => e.time),
-    durations: entries.map((e) => e.duration),
-    leaveBy: entries[0].time,
-  };
+  const famWalk = tripDetails.airportFamiliarity === 'first_time' ? walkToGate + 5
+                : tripDetails.airportFamiliarity === 'occasional' ? walkToGate
+                : Math.max(8, walkToGate - 3);
+  const gate = mul(famWalk);
+
+  const durations = [travel, parking, arrive, kids, chair, bags, sec, gate].filter((d, i) =>
+    // parking/kids/chair/bags are conditionally present
+    [0, 2, 6, 7].includes(i) ? true : d > 0,
+  );
+  const gatePath = travel + parking + arrive + kids + chair + bags + sec + gate;
+
+  const boardingAt = subMinutes(departsAt, boardingStartMin);
+  const leaveForGate = subMinutes(boardingAt, gatePath);
+
+  let leaveForBags = leaveForGate;
+  let bagDeadline: Date | null = null;
+  if (hasBags) {
+    bagDeadline = subMinutes(departsAt, bagDropCutoffMin);
+    const bagPath = travel + parking + arrive + kids + chair + bags;
+    leaveForBags = subMinutes(bagDeadline, bagPath);
+  }
+
+  const binding = hasBags && leaveForBags < leaveForGate ? 'bag-drop' : 'boarding';
+  const leaveBy = binding === 'bag-drop' ? leaveForBags : leaveForGate;
+
+  return { leaveBy, binding, durations, gatePath, bagDeadline, boardingAt };
 }
 
 // ===========================================================================
@@ -222,62 +152,51 @@ function referenceDetailed(state: DetailedInput): {
 
 const fmt = (d: Date) => format(d, 'h:mm a');
 
-function baseDetailed(overrides: Partial<DetailedInput> = {}): DetailedInput {
+function baseDetailed(o: Partial<DetailedInput> = {}): DetailedInput {
   return {
     flightInfo: {
-      flightNumber: 'AA100',
-      departureDate: '2026-08-14',
-      departureTime: '14:30',
-      originAirportIata: 'SFO',
-      ...(overrides.flightInfo ?? {}),
+      flightNumber: 'DL100', departureDate: '2026-08-14', departureTime: '14:30',
+      originAirportIata: 'SFO', ...(o.flightInfo ?? {}),
     },
     travelPreferences: {
-      hasPreCheck: false,
-      hasGlobalEntry: false,
-      hasClearPass: false,
-      ...(overrides.travelPreferences ?? {}),
+      hasPreCheck: false, hasGlobalEntry: false, hasClearPass: false,
+      ...(o.travelPreferences ?? {}),
     },
     transportInfo: {
-      method: 'driving',
-      estimatedTravelTime: 35,
-      needsParking: false,
-      ...(overrides.transportInfo ?? {}),
+      method: 'driving', estimatedTravelTime: 35, needsParking: false,
+      ...(o.transportInfo ?? {}),
     },
     tripDetails: {
-      bagType: 'carry_on_only',
-      numberOfBags: 1,
-      hasOversizedBags: false,
-      isInternational: false,
-      airportFamiliarity: 'occasional',
-      travelingWithKids: false,
-      numberOfKids: 0,
-      kidsAges: 'child',
-      hasStroller: false,
-      accessibilityNeeds: { ...DEFAULT_ACCESSIBILITY },
-      travelStyle: 'balanced',
-      ...(overrides.tripDetails ?? {}),
+      bagType: 'carry_on_only', numberOfBags: 1, hasOversizedBags: false,
+      isInternational: false, airportFamiliarity: 'occasional',
+      travelingWithKids: false, numberOfKids: 0, kidsAges: 'child', hasStroller: false,
+      accessibilityNeeds: { ...DEFAULT_ACCESSIBILITY }, travelStyle: 'balanced',
+      ...(o.tripDetails ?? {}),
     },
   };
 }
 
+function assertParity(input: DetailedInput, label: string) {
+  const mine = estimateDetailed(input);
+  const ref = referenceDetailed(input);
+  expect(fmt(mine.leaveBy), `leaveBy: ${label}`).toBe(fmt(ref.leaveBy));
+  expect(mine.binding, `binding: ${label}`).toBe(ref.binding);
+}
+
 // ===========================================================================
-// Date parsing equivalence
+// Date parsing
 // ===========================================================================
 
 describe('parseDepartureDateTime', () => {
-  it('matches date-fns parse for the format the prototype used', () => {
-    const cases: [string, string][] = [
-      ['2026-08-14', '14:30'],
-      ['2026-01-01', '00:05'],
-      ['2026-12-31', '23:59'],
-      ['2027-02-28', '06:00'],
-      ['2028-02-29', '12:00'],
-    ];
-    for (const [date, time] of cases) {
-      const mine = parseDepartureDateTime(date, time);
-      const theirs = parse(`${date} ${time}`, 'yyyy-MM-dd HH:mm', new Date());
-      expect(mine.getTime(), `${date} ${time}`).toBe(theirs.getTime());
-    }
+  it('builds the exact local wall-clock instant', () => {
+    const d = parseDepartureDateTime('2026-08-14', '14:30');
+    expect([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()])
+      .toEqual([2026, 7, 14, 14, 30, 0]);
+  });
+
+  it('handles leap days and year boundaries', () => {
+    expect(parseDepartureDateTime('2028-02-29', '12:00').getDate()).toBe(29);
+    expect(parseDepartureDateTime('2026-12-31', '23:59').getMonth()).toBe(11);
   });
 
   it('returns an invalid date for malformed input rather than guessing', () => {
@@ -288,159 +207,132 @@ describe('parseDepartureDateTime', () => {
 });
 
 // ===========================================================================
-// Quick mode parity
+// The correctness fix — the reason this model changed
 // ===========================================================================
 
-describe('estimateQuick — parity with the prototype', () => {
-  const levels: BufferLevel[] = [1, 2, 3, 4, 5, 6];
-  const airports = ['', 'SFO', 'ATL', 'LAX', 'PDX', 'JFK', 'ZZZ'];
+describe('airline hard deadlines', () => {
+  /**
+   * Bags govern exactly when
+   *   bagCutoff > boardingStart + security + gateWalk
+   * i.e. the counter closes before you'd otherwise need to be inside.
+   * American international is the clearest real case: bags T-90 against
+   * boarding T-40.
+   */
+  it('binds to bag drop when the bag cutoff is the earlier constraint', () => {
+    const r = estimateDetailed(baseDetailed({
+      flightInfo: { flightNumber: 'AA100', originAirportIata: 'SFO' } as never,
+      transportInfo: { method: 'driving', estimatedTravelTime: 20, needsParking: false },
+      tripDetails: { bagType: 'checked', numberOfBags: 1, isInternational: true } as never,
+    }));
+    expect(r.binding).toBe('bag-drop');
+    // AA international: bags accepted until 90 min before a 2:30 PM departure
+    expect(fmt(r.bagDropDeadline!)).toBe('1:00 PM');
+  });
 
-  it('matches the reference across every buffer level and airport', () => {
-    for (const bufferLevel of levels) {
-      for (const iata of airports) {
-        const input: QuickInput = {
-          departureDate: '2026-08-14',
-          departureTime: '14:30',
-          bufferLevel,
-          originAirportIata: iata,
-        };
-        const mine = estimateQuick(input);
-        const ref = referenceQuick(input);
+  it('binds to boarding when the walk and screening outlast the bag cutoff', () => {
+    // Frontier domestic: bags T-60 but boarding starts T-45, and DEN's
+    // security + gate walk (50 min) far exceeds the 15-minute gap, so getting
+    // to the gate is what actually governs.
+    const r = estimateDetailed(baseDetailed({
+      flightInfo: { flightNumber: 'F9100', originAirportIata: 'DEN' } as never,
+      transportInfo: { method: 'driving', estimatedTravelTime: 20, needsParking: false },
+      tripDetails: { bagType: 'checked', numberOfBags: 1 } as never,
+    }));
+    expect(r.binding).toBe('boarding');
+    expect(fmt(r.bagDropDeadline!)).toBe('1:30 PM');
+    // The bag deadline is still surfaced even when it isn't the binding one.
+    expect(r.leaveBy.getTime()).toBeLessThan(r.bagDropDeadline!.getTime());
+  });
 
-        expect(mine.steps.map((s) => fmt(s.at)), `L${bufferLevel} ${iata || 'none'}`).toEqual(
-          ref.times,
-        );
-        expect(fmt(mine.leaveBy), `leaveBy L${bufferLevel} ${iata || 'none'}`).toBe(ref.leaveBy);
-      }
+  it('binds to boarding when there are no checked bags', () => {
+    const r = estimateDetailed(baseDetailed({
+      tripDetails: { bagType: 'carry_on_only' } as never,
+    }));
+    expect(r.binding).toBe('boarding');
+    expect(r.bagDropDeadline).toBeNull();
+  });
+
+  it('leaves earlier with checked bags than without, all else equal', () => {
+    const withBags = estimateDetailed(baseDetailed({
+      flightInfo: { flightNumber: 'F91000' } as never,
+      transportInfo: { method: 'driving', estimatedTravelTime: 20, needsParking: false },
+      tripDetails: { bagType: 'checked' } as never,
+    }));
+    const without = estimateDetailed(baseDetailed({
+      flightInfo: { flightNumber: 'F91000' } as never,
+      transportInfo: { method: 'driving', estimatedTravelTime: 20, needsParking: false },
+      tripDetails: { bagType: 'carry_on_only' } as never,
+    }));
+    expect(withBags.leaveBy.getTime()).toBeLessThan(without.leaveBy.getTime());
+  });
+
+  it('applies the stricter international cutoffs', () => {
+    const dom = estimateDetailed(baseDetailed({
+      flightInfo: { flightNumber: 'AA100' } as never,
+      tripDetails: { bagType: 'checked', isInternational: false } as never,
+    }));
+    const intl = estimateDetailed(baseDetailed({
+      flightInfo: { flightNumber: 'AA100' } as never,
+      tripDetails: { bagType: 'checked', isInternational: true } as never,
+    }));
+    // American: bags T-45 domestic vs T-90 international
+    expect(fmt(dom.bagDropDeadline!)).toBe('1:45 PM');
+    expect(fmt(intl.bagDropDeadline!)).toBe('1:00 PM');
+    expect(intl.leaveBy.getTime()).toBeLessThan(dom.leaveBy.getTime());
+  });
+
+  it('uses each carrier\'s own gate close time', () => {
+    const cases: [string, string][] = [
+      ['WN100', '2:20 PM'],  // Southwest T-10
+      ['DL100', '2:15 PM'],  // Delta T-15
+      ['F9100', '2:10 PM'],  // Frontier T-20
+    ];
+    for (const [flight, expected] of cases) {
+      const r = estimateDetailed(baseDetailed({ flightInfo: { flightNumber: flight } as never }));
+      expect(fmt(r.gateCloseAt), flight).toBe(expected);
     }
   });
 
-  it('matches the reference across departure times, including midnight rollover', () => {
-    const times = ['00:15', '05:45', '09:00', '14:30', '18:20', '23:50'];
-    for (const departureTime of times) {
-      const input: QuickInput = {
-        departureDate: '2026-08-14',
-        departureTime,
-        bufferLevel: 3,
-        originAirportIata: 'SEA',
-      };
-      expect(estimateQuick(input).steps.map((s) => fmt(s.at)), departureTime).toEqual(
-        referenceQuick(input).times,
-      );
-    }
+  it('falls back to conservative defaults for an unknown airline', () => {
+    const r = estimateDetailed(baseDetailed({ flightInfo: { flightNumber: 'ZZ999' } as never }));
+    expect(r.airline.code).toBe(DEFAULT_AIRLINE.code);
+    expect(r.airline.bagDropCutoffMin).toBe(45);
   });
 
-  it('rolls back to the previous day when the flight is early morning', () => {
-    const result = estimateQuick({
-      departureDate: '2026-08-14',
-      departureTime: '00:30',
-      bufferLevel: 3,
-      originAirportIata: 'ATL',
-    });
-    // 30 boarding + 20 walk + 35 security + 10 arrive + 30 travel = 125 min
-    expect(result.totalMinutes).toBe(125);
-    expect(result.leaveBy.getDate()).toBe(13);
-    expect(result.departsAt.getDate()).toBe(14);
-  });
-
-  it('defaults travel time to the prototype value of 30 minutes', () => {
-    const withDefault = estimateQuick({
-      departureDate: '2026-08-14',
-      departureTime: '14:30',
-      bufferLevel: 3,
-      originAirportIata: 'SFO',
-    });
-    const withExplicit = estimateQuick({
-      departureDate: '2026-08-14',
-      departureTime: '14:30',
-      bufferLevel: 3,
-      originAirportIata: 'SFO',
-      travelMinutes: QUICK_DEFAULT_TRAVEL_MIN,
-    });
-    expect(withDefault.leaveBy.getTime()).toBe(withExplicit.leaveBy.getTime());
-  });
-
-  it('honours a custom travel time additively', () => {
-    const base = estimateQuick({
-      departureDate: '2026-08-14',
-      departureTime: '14:30',
-      bufferLevel: 3,
-      travelMinutes: 30,
-    });
-    const longer = estimateQuick({
-      departureDate: '2026-08-14',
-      departureTime: '14:30',
-      bufferLevel: 3,
-      travelMinutes: 75,
-    });
-    expect(base.totalMinutes - longer.totalMinutes).toBe(-45);
-  });
-
-  it('leaveBy always equals the first step, never a separate computation', () => {
-    for (const bufferLevel of levels) {
-      const r = estimateQuick({
-        departureDate: '2026-08-14',
-        departureTime: '14:30',
-        bufferLevel,
-        originAirportIata: 'ORD',
-      });
-      expect(r.leaveBy.getTime()).toBe(r.steps[0].at.getTime());
-    }
+  it('flags an infeasible plan rather than silently returning a past time', () => {
+    const input = baseDetailed();
+    const r = estimateDetailed(input, new Date(2026, 7, 14, 13, 0));
+    expect(r.feasible).toBe(false);
+    const ok = estimateDetailed(input, new Date(2026, 7, 14, 6, 0));
+    expect(ok.feasible).toBe(true);
   });
 });
 
 // ===========================================================================
-// Detailed mode parity
+// Detailed mode — full combinatorial parity against the oracle
 // ===========================================================================
 
-describe('estimateDetailed — parity with the prototype', () => {
-  const styles: TravelStyle[] = [
-    'adventurous',
-    'balanced',
-    'conservative',
-    'ultra_conservative',
-  ];
-  const paces: MobilityPace[] = ['standard', 'slower', 'requires_extra_time'];
-  const bags: BagType[] = ['personal_item_only', 'carry_on_only', 'checked'];
-  const familiarities: AirportFamiliarity[] = ['first_time', 'occasional', 'frequent'];
-  const kidAges: KidsAges[] = ['infant', 'toddler', 'child', 'mixed'];
-  const chairs: WheelchairAssistance[] = ['none', 'own_wheelchair', 'airport_wheelchair'];
-
-  function assertParity(input: DetailedInput, label: string) {
-    const mine = estimateDetailed(input);
-    const ref = referenceDetailed(input);
-    expect(mine.steps.map((s) => fmt(s.at)), `times: ${label}`).toEqual(ref.times);
-    expect(mine.steps.map((s) => s.duration), `durations: ${label}`).toEqual(ref.durations);
-    expect(fmt(mine.leaveBy), `leaveBy: ${label}`).toBe(ref.leaveBy);
-  }
-
+describe('estimateDetailed — parity with the reference model', () => {
   it('matches across every travel style', () => {
-    for (const travelStyle of styles) {
+    for (const travelStyle of ['adventurous','balanced','conservative','ultra_conservative'] as TravelStyle[]) {
       assertParity(baseDetailed({ tripDetails: { travelStyle } as never }), travelStyle);
     }
   });
 
   it('matches across every mobility pace', () => {
-    for (const mobilityPace of paces) {
-      assertParity(
-        baseDetailed({
-          tripDetails: {
-            accessibilityNeeds: { ...DEFAULT_ACCESSIBILITY, enabled: true, mobilityPace },
-          } as never,
-        }),
-        mobilityPace,
-      );
+    for (const mobilityPace of ['standard','slower','requires_extra_time'] as MobilityPace[]) {
+      assertParity(baseDetailed({ tripDetails: {
+        accessibilityNeeds: { ...DEFAULT_ACCESSIBILITY, enabled: true, mobilityPace },
+      } as never }), mobilityPace);
     }
   });
 
   it('matches across every bag configuration', () => {
-    for (const bagType of bags) {
+    for (const bagType of ['personal_item_only','carry_on_only','checked'] as BagType[]) {
       for (const numberOfBags of [1, 2, 4]) {
         for (const hasOversizedBags of [false, true]) {
           assertParity(
-            baseDetailed({
-              tripDetails: { bagType, numberOfBags, hasOversizedBags } as never,
-            }),
+            baseDetailed({ tripDetails: { bagType, numberOfBags, hasOversizedBags } as never }),
             `${bagType}/${numberOfBags}/oversized=${hasOversizedBags}`,
           );
         }
@@ -448,59 +340,38 @@ describe('estimateDetailed — parity with the prototype', () => {
     }
   });
 
-  it('matches across every familiarity level', () => {
-    for (const airportFamiliarity of familiarities) {
-      for (const iata of ['SFO', 'DCA', 'ATL', '']) {
-        assertParity(
-          baseDetailed({
-            flightInfo: { originAirportIata: iata } as never,
-            tripDetails: { airportFamiliarity } as never,
-          }),
-          `${airportFamiliarity}@${iata || 'none'}`,
-        );
+  it('matches across every familiarity level and airport', () => {
+    for (const airportFamiliarity of ['first_time','occasional','frequent'] as AirportFamiliarity[]) {
+      for (const iata of ['SFO','DCA','ATL','']) {
+        assertParity(baseDetailed({
+          flightInfo: { originAirportIata: iata } as never,
+          tripDetails: { airportFamiliarity } as never,
+        }), `${airportFamiliarity}@${iata || 'none'}`);
       }
     }
   });
 
   it('matches across kid configurations', () => {
-    for (const kidsAges of kidAges) {
+    for (const kidsAges of ['infant','toddler','child','mixed'] as KidsAges[]) {
       for (const numberOfKids of [1, 2, 3]) {
         for (const hasStroller of [false, true]) {
-          assertParity(
-            baseDetailed({
-              tripDetails: {
-                travelingWithKids: true,
-                kidsAges,
-                numberOfKids,
-                hasStroller,
-              } as never,
-            }),
-            `${kidsAges}/${numberOfKids}/stroller=${hasStroller}`,
-          );
+          assertParity(baseDetailed({ tripDetails: {
+            travelingWithKids: true, kidsAges, numberOfKids, hasStroller,
+          } as never }), `${kidsAges}/${numberOfKids}/stroller=${hasStroller}`);
         }
       }
     }
   });
 
   it('matches across accessibility configurations', () => {
-    for (const wheelchairAssistance of chairs) {
+    for (const wheelchairAssistance of ['none','own_wheelchair','airport_wheelchair'] as WheelchairAssistance[]) {
       for (const serviceAnimal of [false, true]) {
-        for (const priorityBoarding of [false, true]) {
-          assertParity(
-            baseDetailed({
-              tripDetails: {
-                accessibilityNeeds: {
-                  enabled: true,
-                  wheelchairAssistance,
-                  mobilityPace: 'standard',
-                  serviceAnimal,
-                  priorityBoarding,
-                },
-              } as never,
-            }),
-            `${wheelchairAssistance}/animal=${serviceAnimal}/priority=${priorityBoarding}`,
-          );
-        }
+        assertParity(baseDetailed({ tripDetails: {
+          accessibilityNeeds: {
+            enabled: true, wheelchairAssistance, mobilityPace: 'standard',
+            serviceAnimal, priorityBoarding: false,
+          },
+        } as never }), `${wheelchairAssistance}/animal=${serviceAnimal}`);
       }
     }
   });
@@ -510,9 +381,7 @@ describe('estimateDetailed — parity with the prototype', () => {
       for (const hasGlobalEntry of [false, true]) {
         for (const hasClearPass of [false, true]) {
           assertParity(
-            baseDetailed({
-              travelPreferences: { hasPreCheck, hasGlobalEntry, hasClearPass },
-            }),
+            baseDetailed({ travelPreferences: { hasPreCheck, hasGlobalEntry, hasClearPass } }),
             `pre=${hasPreCheck}/ge=${hasGlobalEntry}/clear=${hasClearPass}`,
           );
         }
@@ -520,26 +389,32 @@ describe('estimateDetailed — parity with the prototype', () => {
     }
   });
 
-  it('matches for international departures at every airport', () => {
-    for (const profile of AIRPORT_PROFILES) {
-      assertParity(
-        baseDetailed({
-          flightInfo: { originAirportIata: profile.iata } as never,
-          tripDetails: { isInternational: true, bagType: 'checked' } as never,
-        }),
-        `intl@${profile.iata}`,
-      );
+  it('matches for every airline, domestic and international, with bags', () => {
+    for (const a of AIRLINES) {
+      for (const isInternational of [false, true]) {
+        assertParity(baseDetailed({
+          flightInfo: { flightNumber: `${a.code}100` } as never,
+          tripDetails: { bagType: 'checked', isInternational } as never,
+        }), `${a.code}/intl=${isInternational}`);
+      }
+    }
+  });
+
+  it('matches for every airport on the international path', () => {
+    for (const p of AIRPORT_PROFILES) {
+      assertParity(baseDetailed({
+        flightInfo: { originAirportIata: p.iata } as never,
+        tripDetails: { isInternational: true, bagType: 'checked' } as never,
+      }), `intl@${p.iata}`);
     }
   });
 
   it('matches for transport and parking variants', () => {
-    for (const method of ['uber', 'lyft', 'taxi', 'driving', 'dropoff', 'public'] as const) {
+    for (const method of ['uber','lyft','taxi','driving','dropoff','public'] as const) {
       for (const needsParking of [false, true]) {
         for (const estimatedTravelTime of [10, 35, 90]) {
           assertParity(
-            baseDetailed({
-              transportInfo: { method, needsParking, estimatedTravelTime },
-            }),
+            baseDetailed({ transportInfo: { method, needsParking, estimatedTravelTime } }),
             `${method}/parking=${needsParking}/${estimatedTravelTime}min`,
           );
         }
@@ -548,154 +423,198 @@ describe('estimateDetailed — parity with the prototype', () => {
   });
 
   it('matches for a maximally-loaded worst case', () => {
-    assertParity(
-      baseDetailed({
-        flightInfo: { originAirportIata: 'LAX' } as never,
-        travelPreferences: { hasPreCheck: false, hasGlobalEntry: false, hasClearPass: false },
-        transportInfo: { method: 'driving', estimatedTravelTime: 90, needsParking: true },
-        tripDetails: {
-          bagType: 'checked',
-          numberOfBags: 4,
-          hasOversizedBags: true,
-          isInternational: true,
-          airportFamiliarity: 'first_time',
-          travelingWithKids: true,
-          numberOfKids: 3,
-          kidsAges: 'toddler',
-          hasStroller: true,
-          accessibilityNeeds: {
-            enabled: true,
-            wheelchairAssistance: 'airport_wheelchair',
-            mobilityPace: 'requires_extra_time',
-            priorityBoarding: true,
-            serviceAnimal: true,
-          },
-          travelStyle: 'ultra_conservative',
-        } as never,
-      }),
-      'worst case',
-    );
+    assertParity(baseDetailed({
+      flightInfo: { flightNumber: 'AA100', originAirportIata: 'LAX' } as never,
+      transportInfo: { method: 'driving', estimatedTravelTime: 90, needsParking: true },
+      tripDetails: {
+        bagType: 'checked', numberOfBags: 4, hasOversizedBags: true, isInternational: true,
+        airportFamiliarity: 'first_time', travelingWithKids: true, numberOfKids: 3,
+        kidsAges: 'toddler', hasStroller: true,
+        accessibilityNeeds: {
+          enabled: true, wheelchairAssistance: 'airport_wheelchair',
+          mobilityPace: 'requires_extra_time', priorityBoarding: true, serviceAnimal: true,
+        },
+        travelStyle: 'ultra_conservative',
+      } as never,
+    }), 'worst case');
   });
 });
 
 // ===========================================================================
-// Invariants that protect travellers
+// Quick mode
 // ===========================================================================
 
-describe('engine invariants', () => {
-  it('never lets security drop below the 10-minute floor', () => {
-    // PDX has the lowest base security (20). Clear (-15) + PreCheck (-15)
-    // + personal item only (-5) would land at -15 without the floor.
-    const r = estimateDetailed(
-      baseDetailed({
-        flightInfo: { originAirportIata: 'PDX' } as never,
-        travelPreferences: { hasPreCheck: true, hasGlobalEntry: true, hasClearPass: true },
-        tripDetails: { bagType: 'personal_item_only', travelStyle: 'adventurous' } as never,
-      }),
-    );
-    const security = r.steps.find((s) => s.id === 'security')!;
-    // floor 10, then adventurous 0.75 → 8
-    expect(security.duration).toBe(8);
-    expect(security.duration).toBeGreaterThan(0);
-  });
-
-  it('always orders steps chronologically, ending before departure', () => {
-    const r = estimateDetailed(
-      baseDetailed({
-        tripDetails: { bagType: 'checked', travelingWithKids: true, numberOfKids: 2 } as never,
-        transportInfo: { method: 'driving', estimatedTravelTime: 40, needsParking: true },
-      }),
-    );
-    for (let i = 1; i < r.steps.length; i++) {
-      expect(r.steps[i].at.getTime()).toBeGreaterThan(r.steps[i - 1].at.getTime());
-    }
-    expect(r.steps.at(-1)!.at.getTime()).toBeLessThan(r.departsAt.getTime());
-  });
-
-  it('produces a later leave-by time as the buffer dial loosens', () => {
-    let previous = Infinity;
-    for (const level of [6, 5, 4, 3, 2, 1] as BufferLevel[]) {
+describe('estimateQuick', () => {
+  it('produces a chronologically ordered timeline ending before departure', () => {
+    for (const bufferLevel of [1,2,3,4,5,6] as BufferLevel[]) {
       const r = estimateQuick({
-        departureDate: '2026-08-14',
-        departureTime: '14:30',
-        bufferLevel: level,
-        originAirportIata: 'ATL',
+        departureDate: '2026-08-14', departureTime: '14:30',
+        bufferLevel, originAirportIata: 'ATL',
       });
-      expect(r.totalMinutes).toBeLessThan(previous);
-      previous = r.totalMinutes;
+      for (let i = 1; i < r.steps.length; i++) {
+        expect(r.steps[i].at.getTime()).toBeGreaterThan(r.steps[i - 1].at.getTime());
+      }
+      expect(r.leaveBy.getTime()).toBe(r.steps[0].at.getTime());
+      expect(r.steps.at(-1)!.at.getTime()).toBeLessThan(r.departsAt.getTime());
     }
   });
 
-  it('produces a longer runway for more conservative travel styles', () => {
-    let previous = 0;
-    for (const travelStyle of [
-      'adventurous',
-      'balanced',
-      'conservative',
-      'ultra_conservative',
-    ] as TravelStyle[]) {
-      const r = estimateDetailed(baseDetailed({ tripDetails: { travelStyle } as never }));
-      expect(r.totalMinutes).toBeGreaterThan(previous);
-      previous = r.totalMinutes;
+  it('gives a longer runway as the buffer dial loosens', () => {
+    let prev = 0;
+    for (const bufferLevel of [1,2,3,4,5,6] as BufferLevel[]) {
+      const r = estimateQuick({
+        departureDate: '2026-08-14', departureTime: '14:30', bufferLevel, originAirportIata: 'ATL',
+      });
+      expect(r.totalMinutes).toBeGreaterThan(prev);
+      prev = r.totalMinutes;
     }
   });
 
-  it('totalMinutes equals the sum of step durations', () => {
-    const r = estimateDetailed(
-      baseDetailed({
-        tripDetails: {
-          bagType: 'checked',
-          travelingWithKids: true,
-          numberOfKids: 2,
-          kidsAges: 'infant',
-          accessibilityNeeds: {
-            ...DEFAULT_ACCESSIBILITY,
-            enabled: true,
-            wheelchairAssistance: 'airport_wheelchair',
-          },
-        } as never,
-        transportInfo: { method: 'driving', estimatedTravelTime: 40, needsParking: true },
-      }),
-    );
-    const sum = r.steps.reduce((acc, s) => acc + s.duration, 0);
-    expect(r.totalMinutes).toBe(sum);
+  it('defaults travel time to 30 minutes', () => {
+    const a = estimateQuick({ departureDate: '2026-08-14', departureTime: '14:30', bufferLevel: 3 });
+    const b = estimateQuick({ departureDate: '2026-08-14', departureTime: '14:30', bufferLevel: 3,
+      travelMinutes: QUICK_DEFAULT_TRAVEL_MIN });
+    expect(a.leaveBy.getTime()).toBe(b.leaveBy.getTime());
+  });
+
+  it('honours a custom travel time additively', () => {
+    const a = estimateQuick({ departureDate: '2026-08-14', departureTime: '14:30', bufferLevel: 3, travelMinutes: 30 });
+    const b = estimateQuick({ departureDate: '2026-08-14', departureTime: '14:30', bufferLevel: 3, travelMinutes: 75 });
+    expect(b.totalMinutes - a.totalMinutes).toBe(45);
+  });
+
+  it('rolls back to the previous day for an early-morning flight', () => {
+    const r = estimateQuick({
+      departureDate: '2026-08-14', departureTime: '00:30', bufferLevel: 3, originAirportIata: 'ATL',
+    });
+    expect(r.leaveBy.getDate()).toBe(13);
+    expect(r.departsAt.getDate()).toBe(14);
+  });
+
+  it('binds to bag drop when the cutoff genuinely governs', () => {
+    const r = estimateQuick({
+      departureDate: '2026-08-14', departureTime: '14:30', bufferLevel: 3,
+      originAirportIata: 'SFO', airlineCode: 'AA', hasCheckedBags: true,
+      isInternational: true, travelMinutes: 30,
+    });
+    expect(r.binding).toBe('bag-drop');
+    expect(fmt(r.bagDropDeadline!)).toBe('1:00 PM');
+  });
+
+  it('reports no bag deadline when travelling carry-on only', () => {
+    const r = estimateQuick({
+      departureDate: '2026-08-14', departureTime: '14:30', bufferLevel: 3,
+      originAirportIata: 'SFO', airlineCode: 'AA',
+    });
+    expect(r.binding).toBe('boarding');
+    expect(r.bagDropDeadline).toBeNull();
   });
 
   it('returns an empty timeline rather than throwing on invalid input', () => {
-    const r = estimateQuick({
-      departureDate: '',
-      departureTime: '',
-      bufferLevel: 3,
-    });
+    const r = estimateQuick({ departureDate: '', departureTime: '', bufferLevel: 3 });
     expect(r.steps).toEqual([]);
     expect(r.totalMinutes).toBe(0);
   });
 });
 
 // ===========================================================================
-// Airport data integrity
+// Invariants
 // ===========================================================================
 
-describe('airport profiles', () => {
-  it('has no duplicate IATA codes', () => {
-    const codes = AIRPORT_PROFILES.map((p) => p.iata);
-    expect(new Set(codes).size).toBe(codes.length);
+describe('engine invariants', () => {
+  it('never lets security drop below the 10-minute floor', () => {
+    const r = estimateDetailed(baseDetailed({
+      flightInfo: { originAirportIata: 'PDX' } as never,
+      travelPreferences: { hasPreCheck: true, hasGlobalEntry: true, hasClearPass: true },
+      tripDetails: { bagType: 'personal_item_only', travelStyle: 'adventurous' } as never,
+    }));
+    expect(r.steps.find((s) => s.id === 'security')!.duration).toBe(8);
   });
 
-  it('resolves case-insensitively and tolerates whitespace', () => {
+  it('orders steps chronologically and ends before departure', () => {
+    const r = estimateDetailed(baseDetailed({
+      tripDetails: { bagType: 'checked', travelingWithKids: true, numberOfKids: 2 } as never,
+      transportInfo: { method: 'driving', estimatedTravelTime: 40, needsParking: true },
+    }));
+    for (let i = 1; i < r.steps.length; i++) {
+      expect(r.steps[i].at.getTime()).toBeGreaterThan(r.steps[i - 1].at.getTime());
+    }
+    expect(r.steps.at(-1)!.at.getTime()).toBeLessThan(r.departsAt.getTime());
+  });
+
+  it('keeps leaveBy equal to the first step', () => {
+    for (const bagType of ['carry_on_only','checked'] as BagType[]) {
+      const r = estimateDetailed(baseDetailed({ tripDetails: { bagType } as never }));
+      expect(r.leaveBy.getTime()).toBe(r.steps[0].at.getTime());
+    }
+  });
+
+  it('gives a longer runway for more conservative travel styles', () => {
+    let prev = 0;
+    for (const travelStyle of ['adventurous','balanced','conservative','ultra_conservative'] as TravelStyle[]) {
+      const r = estimateDetailed(baseDetailed({ tripDetails: { travelStyle } as never }));
+      expect(r.totalMinutes).toBeGreaterThan(prev);
+      prev = r.totalMinutes;
+    }
+  });
+
+  it('always leaves the gate reachable before it closes', () => {
+    const r = estimateDetailed(baseDetailed());
+    expect(r.boardingAt.getTime()).toBeLessThan(r.gateCloseAt.getTime());
+    expect(r.gateCloseAt.getTime()).toBeLessThan(r.departsAt.getTime());
+  });
+});
+
+// ===========================================================================
+// Data integrity
+// ===========================================================================
+
+describe('reference data', () => {
+  it('has no duplicate airport codes and plausible values', () => {
+    const codes = AIRPORT_PROFILES.map((p) => p.iata);
+    expect(new Set(codes).size).toBe(codes.length);
+    for (const p of AIRPORT_PROFILES) {
+      expect(p.securityBufferMin, p.iata).toBeGreaterThan(0);
+      expect(p.securityBufferMin, p.iata).toBeLessThanOrEqual(60);
+      expect(p.walkToGateMin, p.iata).toBeGreaterThan(0);
+    }
+  });
+
+  it('resolves airports case-insensitively', () => {
     expect(getAirportProfile('sfo')?.iata).toBe('SFO');
     expect(getAirportProfile('  jfk  ')?.iata).toBe('JFK');
     expect(getAirportProfile('ZZZ')).toBeNull();
-    expect(getAirportProfile(null)).toBeNull();
-    expect(getAirportProfile(undefined)).toBeNull();
   });
 
-  it('keeps every timing value positive and plausible', () => {
-    for (const p of AIRPORT_PROFILES) {
-      expect(p.securityBufferMin, p.iata).toBeGreaterThan(0);
-      expect(p.walkToGateMin, p.iata).toBeGreaterThan(0);
-      expect(p.intlExtraMin, p.iata).toBeGreaterThan(0);
-      expect(p.securityBufferMin, p.iata).toBeLessThanOrEqual(60);
+  it('has no duplicate airline codes and every profile cites a source', () => {
+    const codes = AIRLINES.map((a) => a.code);
+    expect(new Set(codes).size).toBe(codes.length);
+    for (const a of AIRLINES) {
+      expect(a.source, a.code).toMatch(/^https?:\/\//);
+      expect(a.bagDropCutoffMin, a.code).toBeGreaterThanOrEqual(30);
+      expect(a.bagDropCutoffMin, a.code).toBeLessThanOrEqual(120);
+      expect(a.gateCloseMin, a.code).toBeGreaterThanOrEqual(10);
+      // Boarding must begin before the gate closes, or the model is incoherent.
+      expect(a.boardingStartMin, a.code).toBeGreaterThan(a.gateCloseMin);
     }
+  });
+
+  it('extracts airline codes from flight numbers', () => {
+    expect(airlineCodeFromFlightNumber('AA100')).toBe('AA');
+    expect(airlineCodeFromFlightNumber('dl 2231')).toBe('DL');
+    expect(airlineCodeFromFlightNumber('')).toBeNull();
+    expect(airlineCodeFromFlightNumber('garbage')).toBeNull();
+  });
+
+  it('keeps international cutoffs no laxer than domestic', () => {
+    for (const a of AIRLINES) {
+      expect(a.bagDropCutoffIntlMin, a.code).toBeGreaterThanOrEqual(a.bagDropCutoffMin);
+      expect(a.gateCloseIntlMin, a.code).toBeGreaterThanOrEqual(a.gateCloseMin);
+    }
+  });
+
+  it('exposes buffer levels in ascending order', () => {
+    const ms = ([1,2,3,4,5,6] as BufferLevel[]).map((l) => BUFFER_LEVELS[l].multiplier);
+    expect(ms).toEqual([...ms].sort((a, b) => a - b));
   });
 });

@@ -34,10 +34,12 @@ describe('buildIcs', () => {
   it('starts the event at leave-by and ends at departure', () => {
     const result = sample();
     const ics = buildIcs(result, { now: NOW });
-    // 12:30 local on 2026-08-14 → floating local time, no Z
-    expect(ics).toContain('DTSTART:20260814T123000');
+    // SEA, buffer 3, 2:30 PM departure. Boarding anchors at T-35 (the
+    // conservative default cutoff), so leave-by lands at 12:25 local.
+    // Floating local time, deliberately no Z.
+    expect(ics).toContain('DTSTART:20260814T122500');
     expect(ics).toContain('DTEND:20260814T143000');
-    expect(ics).not.toContain('DTSTART:20260814T123000Z');
+    expect(ics).not.toContain('DTSTART:20260814T122500Z');
   });
 
   it('includes a 15-minute heads-up alarm', () => {
@@ -87,8 +89,9 @@ describe('buildIcs', () => {
 
 describe('buildShareText', () => {
   it('leads with the leave-by time, before the departure line', () => {
-    const text = buildShareText(sample());
-    expect(text).toContain('Leave by 12:30 PM');
+    const result = sample();
+    const text = buildShareText(result);
+    expect(text).toContain(`Leave by ${formatClock(result.leaveBy)}`);
     // The departure entry is the timestamped line, not the "Departure plan" header.
     expect(text.indexOf('Leave by')).toBeLessThan(text.indexOf('2:30 PM  Departure'));
   });
