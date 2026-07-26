@@ -9,17 +9,38 @@
  * cache-first for hashed build assets (which are immutable by name).
  */
 
-const CACHE = 'ftb-v1';
+const CACHE = 'ftb-v2';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest'];
 
+/**
+ * Precache the hashed build assets too.
+ *
+ * Without this the app is only offline-capable from the SECOND visit: on the
+ * first load the worker registers after the document has already pulled its
+ * JS and CSS, so those requests never pass through the fetch handler. The
+ * shell would then be cached without the bundles it needs — an offline visit
+ * renders a blank page.
+ *
+ * Asset filenames are content-hashed and change every build, so they can't be
+ * hard-coded here. Reading them out of index.html at install time keeps this
+ * correct with no build step.
+ */
+async function precache() {
+  const cache = await caches.open(CACHE);
+  await cache.addAll(SHELL);
+
+  try {
+    const html = await fetch('/index.html', { cache: 'reload' }).then((r) => r.text());
+    const assets = [...html.matchAll(/\/assets\/[A-Za-z0-9._-]+\.(?:js|css)/g)].map((m) => m[0]);
+    if (assets.length) await cache.addAll([...new Set(assets)]);
+  } catch {
+    // A failed asset precache must not block installation — the fetch handler
+    // still populates the cache on later navigations.
+  }
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(SHELL))
-      .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting()),
-  );
+  event.waitUntil(precache().then(() => self.skipWaiting()).catch(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
