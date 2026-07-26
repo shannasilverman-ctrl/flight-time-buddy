@@ -92,6 +92,24 @@ export function TimelineView({
   const leavesOnEarlierDay =
     result.leaveBy.toDateString() !== result.departsAt.toDateString();
 
+  /**
+   * The two legs between reaching the gate and wheels-up.
+   *
+   * `atGate` is where the walked steps end; boarding starts later, and the
+   * flight leaves later still. Rendering these explicitly is what makes the
+   * column add up to the headline figure.
+   */
+  const lastStep = result.steps[result.steps.length - 1];
+  const atGate = new Date(lastStep.at.getTime() + lastStep.duration * 60000);
+  const gateWaitMinutes = Math.max(
+    0,
+    Math.round((result.boardingAt.getTime() - atGate.getTime()) / 60000),
+  );
+  const boardingMinutes = Math.max(
+    0,
+    Math.round((result.departsAt.getTime() - result.boardingAt.getTime()) / 60000),
+  );
+
   const handleCopy = async () => {
     const ok = await copyText(buildShareText(result, flightNumber));
     setCopied(ok);
@@ -423,6 +441,60 @@ export function TimelineView({
               </li>
             );
           })}
+
+          {/* Waiting at the gate, then boarding.
+              Without these two rows the visible steps fell short of the
+              stated total by up to 72 minutes, and the list jumped straight
+              from "reach your gate" to "departure" with an unexplained hole.
+              The one thing this product must nail is arithmetic a traveller
+              can check by eye. */}
+          {gateWaitMinutes > 0 ? (
+            <li className="relative flex gap-4 pb-5">
+              <div className="relative flex flex-col items-center">
+                <span className="z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted">
+                  <Coffee className="h-5 w-5 text-muted-foreground" />
+                </span>
+                <span className="absolute top-10 h-full w-0.5 bg-border" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1 pt-0.5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h3 className="text-sm font-semibold text-foreground">Wait at the gate</h3>
+                  <span className="tnum shrink-0 text-base font-bold text-foreground">
+                    {formatClock(atGate)}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Buffer before boarding — this is your slack
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  allow {formatDuration(gateWaitMinutes)}
+                </p>
+              </div>
+            </li>
+          ) : null}
+
+          <li className="relative flex gap-4 pb-5">
+            <div className="relative flex flex-col items-center">
+              <span className="z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted">
+                <Plane className="h-5 w-5 text-muted-foreground" />
+              </span>
+              <span className="absolute top-10 h-full w-0.5 bg-border" aria-hidden="true" />
+            </div>
+            <div className="min-w-0 flex-1 pt-0.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 className="text-sm font-semibold text-foreground">Boarding begins</h3>
+                <span className="tnum shrink-0 text-base font-bold text-foreground">
+                  {formatClock(result.boardingAt)}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Gate closes {formatClock(result.gateCloseAt)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                allow {formatDuration(boardingMinutes)}
+              </p>
+            </div>
+          </li>
 
           {/* Departure */}
           <li className="relative flex gap-4">

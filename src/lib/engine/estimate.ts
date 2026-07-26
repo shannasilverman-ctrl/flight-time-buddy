@@ -207,6 +207,10 @@ function layBackwards(anchor: Date, legs: Leg[]): TimelineStep[] {
   let cursor = anchor;
   for (let i = legs.length - 1; i >= 0; i--) {
     const leg = legs[i];
+    // A leg can never run backwards. Saved trips are restored from
+    // localStorage, which anything can write — a negative travel time once
+    // produced a leave-by AFTER arriving at the airport.
+    leg.duration = Math.max(0, Math.round(leg.duration) || 0);
     cursor = subMinutes(cursor, leg.duration);
     steps.unshift({ ...leg, at: cursor });
   }
@@ -229,7 +233,8 @@ export function estimateQuick(input: QuickInput): TimelineResult {
   const isIntl = input.isInternational ?? false;
   const { bagDropCutoffMin, gateCloseMin, boardingStartMin } = cutoffsFor(airline, isIntl);
 
-  const travelMinutes = input.travelMinutes ?? QUICK_DEFAULT_TRAVEL_MIN;
+  const rawTravel = input.travelMinutes ?? QUICK_DEFAULT_TRAVEL_MIN;
+  const travelMinutes = Number.isFinite(rawTravel) ? Math.max(0, Math.round(rawTravel)) : QUICK_DEFAULT_TRAVEL_MIN;
   const arrive = Math.round(QUICK_ARRIVE_MIN * multiplier);
   const security = Math.round(baseSecurity * multiplier);
   const gateWalk = Math.round(baseWalk * multiplier);
@@ -316,8 +321,17 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
   const styleMultiplier = TRAVEL_STYLE_MULTIPLIERS[tripDetails.travelStyle] ?? 1.0;
   const mobilityMultiplier =
     MOBILITY_PACE_MULTIPLIERS[tripDetails.accessibilityNeeds.mobilityPace] ?? 1.0;
-  const applyMultiplier = (minutes: number) =>
-    Math.round(minutes * styleMultiplier * mobilityMultiplier);
+  /**
+   * Every duration in the model passes through here, so this is the one place
+   * to guarantee a finite, non-negative whole number of minutes. Saved trips
+   * are restored from localStorage — which anything can write — and a NaN or
+   * negative travel time propagated into an Invalid Date leave-by, or a plan
+   * that ran backwards.
+   */
+  const applyMultiplier = (minutes: number) => {
+    const safe = Number.isFinite(minutes) ? Math.max(0, minutes) : 0;
+    return Math.round(safe * styleMultiplier * mobilityMultiplier);
+  };
 
   const isIntl = tripDetails.isInternational;
   const { bagDropCutoffMin, gateCloseMin, boardingStartMin } = cutoffsFor(airline, isIntl);

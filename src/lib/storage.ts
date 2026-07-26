@@ -80,11 +80,40 @@ export function isStorageAvailable(): boolean {
 
 // --- Trips ------------------------------------------------------------------
 
+/**
+ * Reject a stored trip whose shape or numbers cannot be trusted.
+ *
+ * localStorage is writable by anything — a browser extension, a stale schema,
+ * a hand-edited devtools value. This JSON is fed straight into the timing
+ * engine, so a negative travel time became a leave-by AFTER arriving at the
+ * airport. Validate at the boundary rather than defending everywhere.
+ */
+function isUsableTrip(t: unknown): t is SavedTrip {
+  if (!t || typeof t !== 'object') return false;
+  const trip = t as SavedTrip;
+  if (typeof trip.id !== 'string' || typeof trip.departsAt !== 'string') return false;
+  if (Number.isNaN(new Date(trip.departsAt).getTime())) return false;
+  if (Number.isNaN(new Date(trip.leaveBy).getTime())) return false;
+  if (!trip.input || typeof trip.input !== 'object') return false;
+
+  // Any duration-shaped field must be a sane, non-negative number of minutes.
+  const minutes = [
+    (trip.input as { travelMinutes?: unknown }).travelMinutes,
+    (trip.input as { transportInfo?: { estimatedTravelTime?: unknown } })
+      .transportInfo?.estimatedTravelTime,
+  ];
+  for (const m of minutes) {
+    if (m === undefined) continue;
+    if (typeof m !== 'number' || !Number.isFinite(m) || m < 0 || m > 24 * 60) return false;
+  }
+  return true;
+}
+
 export function loadTrips(): SavedTrip[] {
   const trips = safeRead<SavedTrip[]>(TRIPS_KEY, []);
   if (!Array.isArray(trips)) return [];
   return trips
-    .filter((t) => t && typeof t.id === 'string' && typeof t.departsAt === 'string')
+    .filter(isUsableTrip)
     .sort((a, b) => new Date(a.departsAt).getTime() - new Date(b.departsAt).getTime());
 }
 

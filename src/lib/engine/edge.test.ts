@@ -242,6 +242,49 @@ describe('safety invariants', () => {
   });
 });
 
+describe('hostile restored state', () => {
+  it('never emits a backwards leg from a corrupt travel time', () => {
+    for (const bad of [-60, -1, Number.NaN]) {
+      const r = estimateDetailed(mk({
+        transportInfo: { method: 'driving', estimatedTravelTime: bad as number, needsParking: false },
+      }));
+      for (const s of r.steps) {
+        expect(s.duration, `${bad}/${s.id}`).toBeGreaterThanOrEqual(0);
+        expect(Number.isFinite(s.duration), `${bad}/${s.id}`).toBe(true);
+      }
+      // And the plan still runs forwards.
+      for (let i = 1; i < r.steps.length; i++) {
+        expect(r.steps[i].at.getTime()).toBeGreaterThanOrEqual(r.steps[i - 1].at.getTime());
+      }
+      expect(r.leaveBy.getTime()).toBeLessThanOrEqual(r.departsAt.getTime());
+    }
+  });
+
+  it('keeps the visible steps adding up to the headline figure', () => {
+    // The column must reconcile by eye: walked legs + gate wait + boarding
+    // should equal door-to-departure.
+    const cases = [
+      mk(),
+      mk({ tripDetails: { bagType: 'checked', travelingWithKids: true, numberOfKids: 2 } as never }),
+      mk({ flightInfo: { flightNumber: 'AA100' } as never,
+           tripDetails: { bagType: 'checked', isInternational: true } as never }),
+      mk({ transportInfo: { method: 'driving', estimatedTravelTime: 90, needsParking: true } }),
+    ];
+    for (const input of cases) {
+      const r = estimateDetailed(input);
+      const walked = r.steps.reduce((a, s) => a + s.duration, 0);
+      const last = r.steps[r.steps.length - 1];
+      const atGate = last.at.getTime() + last.duration * 60000;
+      const gateWait = Math.max(0, Math.round((r.boardingAt.getTime() - atGate) / 60000));
+      const boarding = Math.max(
+        0, Math.round((r.departsAt.getTime() - r.boardingAt.getTime()) / 60000),
+      );
+      expect(walked + gateWait + boarding, input.flightInfo.flightNumber ?? 'base')
+        .toBe(r.totalMinutes);
+    }
+  });
+});
+
 describe('risk model robustness', () => {
   it('produces finite, bounded probabilities for every airport', () => {
     for (const p of AIRPORT_PROFILES) {
