@@ -269,7 +269,7 @@ export default function App() {
             // shipped a clock favicon AND a lucide Plane in the header —
             // two different clichés for one product.
             <img
-              src="/favicon.svg"
+              src="/logo.svg"
               alt=""
               width={44}
               height={44}

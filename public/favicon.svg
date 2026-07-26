@@ -1,9 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Flight Time Buddy">
-  <rect width="64" height="64" rx="14" fill="#1C1A2E"/>
-  <g transform="translate(32 32) scale(0.78) translate(-32 -32)">
-    <circle cx="32" cy="32" r="22.5" fill="none" stroke="#FAF6EF" stroke-width="5.5"/>
-    <rect x="29.75" y="32" width="4.5" height="13.5" rx="2.25" fill="#FAF6EF"/>
-    <path d="M 47.6 15.2 L 36.1 33.4 L 33.4 28.1 L 27.9 25.6 Z" fill="#FF7550"/>
-    <circle cx="32" cy="32" r="3.4" fill="#FAF6EF"/>
+  <title>Flight Time Buddy</title>
+  <!-- Optical size variant: four heavier ticks survive 16px where twelve do not. -->
+  <rect width="64" height="64" rx="14" fill="#FAF6EF"/>
+  <g>
+    <line x1="32.00" y1="12.40" x2="32.00" y2="5.00" stroke="#2A2740" stroke-width="4.4" stroke-linecap="round"/>
+    <line x1="51.60" y1="32.00" x2="59.00" y2="32.00" stroke="#2A2740" stroke-width="4.4" stroke-linecap="round"/>
+    <line x1="32.00" y1="51.60" x2="32.00" y2="59.00" stroke="#2A2740" stroke-width="4.4" stroke-linecap="round"/>
+    <line x1="12.40" y1="32.00" x2="5.00" y2="32.00" stroke="#2A2740" stroke-width="4.4" stroke-linecap="round"/>
   </g>
+  <path d="M 42.33 13.46 L 40.93 19.02 L 36.59 25.97 L 41.14 38.93 L 39.28 41.91 L 32.45 32.58 L 28.11 39.53 L 29.52 45.01 L 28.28 46.99 L 24.35 42.24 L 18.36 40.79 L 19.60 38.81 L 25.14 37.67 L 29.48 30.72 L 18.11 28.68 L 19.97 25.70 L 33.61 24.11 L 37.95 17.16 Z" fill="#FF7550"/>
 </svg>

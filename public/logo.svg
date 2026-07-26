@@ -1,20 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Flight Time Buddy">
   <title>Flight Time Buddy</title>
   <!--
-    THE MINUTE HAND
-    A clock face whose minute hand is a plane. One object carrying both ideas
-    rather than a plane parked next to a clock — which is why it still reads
-    at 16px, where side-by-side compositions turn to mush.
+    THE DIAL — a clock dial whose single hand is an airliner.
+    Twelve ticks state "clock" without a ring, so the plane owns the centre.
+    Small sizes use logo-small.svg, which drops to four ticks: at 16px the
+    twelve turn into grey confetti and the read is lost.
   -->
-  <!-- the dial -->
-  <circle cx="32" cy="32" r="22.5" fill="none" stroke="currentColor" stroke-width="5.5"/>
-  <!-- hour hand, resting at six -->
-  <rect x="29.75" y="32" width="4.5" height="13.5" rx="2.25" fill="currentColor"/>
-  <!-- minute hand: a dart, banking up and to the right -->
-  <path
-    d="M 47.6 15.2 L 36.1 33.4 L 33.4 28.1 L 27.9 25.6 Z"
-    fill="var(--logo-accent, #FF7550)"
-  />
-  <!-- the pin -->
-  <circle cx="32" cy="32" r="3.4" fill="currentColor"/>
+  <rect width="64" height="64" rx="14" fill="#FAF6EF"/>
+  <g>
+    <line x1="32.00" y1="11.10" x2="32.00" y2="5.50" stroke="#2A2740" stroke-width="2.9" stroke-linecap="round"/>
+    <line x1="43.45" y1="12.17" x2="45.25" y2="9.05" stroke="#2A2740" stroke-width="2.1" stroke-linecap="round"/>
+    <line x1="51.83" y1="20.55" x2="54.95" y2="18.75" stroke="#2A2740" stroke-width="2.1" stroke-linecap="round"/>
+    <line x1="52.90" y1="32.00" x2="58.50" y2="32.00" stroke="#2A2740" stroke-width="2.9" stroke-linecap="round"/>
+    <line x1="51.83" y1="43.45" x2="54.95" y2="45.25" stroke="#2A2740" stroke-width="2.1" stroke-linecap="round"/>
+    <line x1="43.45" y1="51.83" x2="45.25" y2="54.95" stroke="#2A2740" stroke-width="2.1" stroke-linecap="round"/>
+    <line x1="32.00" y1="52.90" x2="32.00" y2="58.50" stroke="#2A2740" stroke-width="2.9" stroke-linecap="round"/>
+    <line x1="20.55" y1="51.83" x2="18.75" y2="54.95" stroke="#2A2740" stroke-width="2.1" stroke-linecap="round"/>
+    <line x1="12.17" y1="43.45" x2="9.05" y2="45.25" stroke="#2A2740" stroke-width="2.1" stroke-linecap="round"/>
+    <line x1="11.10" y1="32.00" x2="5.50" y2="32.00" stroke="#2A2740" stroke-width="2.9" stroke-linecap="round"/>
+    <line x1="12.17" y1="20.55" x2="9.05" y2="18.75" stroke="#2A2740" stroke-width="2.1" stroke-linecap="round"/>
+    <line x1="20.55" y1="12.17" x2="18.75" y2="9.05" stroke="#2A2740" stroke-width="2.1" stroke-linecap="round"/>
+  </g>
+  <path d="M 41.01 15.08 L 39.78 19.93 L 36.00 25.99 L 39.97 37.28 L 38.34 39.88 L 32.40 31.75 L 28.61 37.81 L 29.84 42.58 L 28.76 44.31 L 25.33 40.17 L 20.11 38.91 L 21.19 37.18 L 26.02 36.19 L 29.80 30.13 L 19.89 28.35 L 21.51 25.75 L 33.41 24.36 L 37.19 18.31 Z" fill="#FF7550"/>
 </svg>
