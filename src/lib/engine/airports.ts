@@ -68,6 +68,17 @@ export function getAirportProfile(iata?: string | null): AirportProfile | null {
   return PROFILE_BY_IATA.get(iata.trim().toUpperCase()) ?? null;
 }
 
+/**
+ * True when we hold hand-tuned timings for this airport rather than
+ * size-class defaults. The UI must say which it is — presenting a generic
+ * guess as measured data is precisely the false-precision failure the risk
+ * model exists to avoid.
+ */
+export function isTunedAirport(iata?: string | null): boolean {
+  if (!iata) return false;
+  return PROFILE_BY_IATA.has(iata.trim().toUpperCase());
+}
+
 /** Default fallbacks used when no airport is selected. */
 export const DEFAULT_AIRPORT_BUFFERS = {
   securityBufferMin: 30,

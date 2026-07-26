@@ -9,8 +9,11 @@
  * cache-first for hashed build assets (which are immutable by name).
  */
 
-const CACHE = 'ftb-v2';
-const SHELL = ['/', '/index.html', '/manifest.webmanifest'];
+const CACHE = 'ftb-v3';
+// The world airport list is precached too: 98 KB gzipped buys the long tail
+// of 3,271 airports offline, which is the difference between "we don't know
+// your airport" and an answer.
+const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/airports-world.json'];
 
 /**
  * Precache the hashed build assets too.

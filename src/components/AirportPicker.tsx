@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapPin, X } from 'lucide-react';
-import { searchAirports, getAirportProfile, type AirportProfile } from '@/lib/engine';
+import {
+  searchAirports, getAirportProfile, isTunedAirport,
+  loadWorldAirports, searchWorldAirports, getWorldAirport,
+  type AirportProfile,
+} from '@/lib/engine';
 import { cn } from '@/lib/cn';
 
 export function AirportPicker({
@@ -10,13 +14,34 @@ export function AirportPicker({
   value: string;
   onChange: (iata: string) => void;
 }) {
-  const selected = getAirportProfile(value);
+  const selected = getAirportProfile(value) ?? getWorldAirport(value);
+  const tuned = isTunedAirport(value);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  const results = useMemo(() => searchAirports(query, 6), [query]);
+  const [worldReady, setWorldReady] = useState(false);
+
+  // Pull the long tail in the background the moment someone starts typing.
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    void loadWorldAirports().then(() => alive && setWorldReady(true));
+    return () => { alive = false; };
+  }, [open]);
+
+  /**
+   * Tuned airports always rank first — we have measured data for those. The
+   * remaining slots come from the 3,271-airport world set.
+   */
+  const results = useMemo(() => {
+    const tunedHits = searchAirports(query, 6);
+    if (!query.trim() || tunedHits.length >= 6) return tunedHits;
+    const seen = new Set(tunedHits.map((a) => a.iata));
+    const rest = searchWorldAirports(query, 12).filter((a) => !seen.has(a.iata));
+    return [...tunedHits, ...rest].slice(0, 6);
+  }, [query, worldReady]);
 
   useEffect(() => {
     if (!open) return;
@@ -46,6 +71,7 @@ export function AirportPicker({
           <p className="truncate text-xs text-muted-foreground">
             {selected.name}
             {selected.busy ? ' · busy hub' : ''}
+            {tuned ? '' : ' · typical times'}
           </p>
         </div>
         <button

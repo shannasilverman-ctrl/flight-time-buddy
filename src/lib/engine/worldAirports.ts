@@ -1,0 +1,131 @@
+/**
+ * The long tail of airports.
+ *
+ * We hand-tune security and walk times for 35 airports. Competitors list
+ * 500+, and "we don't know your airport" is a losing answer for everyone
+ * flying from anywhere else.
+ *
+ * This adds 3,271 scheduled-service airports with IATA codes, from
+ * OurAirports (https://ourairports.com/data/), which releases everything to
+ * the **public domain** — deliberately not OpenFlights, whose ODbL
+ * share-alike would encumber this codebase.
+ *
+ * ## Honesty is the whole design
+ *
+ * A tuned airport gets its measured numbers. An untuned one gets defaults
+ * derived from its size class, and the UI says so. Presenting a generic
+ * guess as though it were tuned would be exactly the false-precision problem
+ * the risk model was built to avoid.
+ *
+ * Loaded on demand (98 KB gzipped) so it never delays first paint, and
+ * precached by the service worker so it survives offline.
+ */
+
+import type { AirportProfile } from './airports';
+
+interface WorldAirportRow {
+  i: string;  // IATA
+  n: string;  // name
+  c: string;  // city
+  y: string;  // ISO country
+  t: 'L' | 'M'; // large | medium
+  la: number;
+  lo: number;
+}
+
+/**
+ * Defaults by size class.
+ *
+ * Large hubs mean longer security queues and much longer walks — a concourse
+ * train is common. Medium airports are quicker on both. These lean late, as
+ * the tuned profiles do: being early costs inconvenience, being late costs
+ * the flight.
+ */
+const CLASS_DEFAULTS = {
+  L: { securityBufferMin: 30, walkToGateMin: 18, intlExtraMin: 25 },
+  M: { securityBufferMin: 20, walkToGateMin: 10, intlExtraMin: 20 },
+} as const;
+
+let cache: WorldAirportRow[] | null = null;
+let inflight: Promise<WorldAirportRow[]> | null = null;
+
+/** Fetch once, keep in memory. Safe to call repeatedly. */
+export function loadWorldAirports(): Promise<WorldAirportRow[]> {
+  if (cache) return Promise.resolve(cache);
+  if (inflight) return inflight;
+
+  inflight = fetch('/airports-world.json')
+    .then((r) => (r.ok ? r.json() : []))
+    .then((rows: WorldAirportRow[]) => {
+      cache = Array.isArray(rows) ? rows : [];
+      return cache;
+    })
+    .catch(() => {
+      // Offline before the asset was cached — the tuned 35 still work.
+      cache = [];
+      return cache;
+    })
+    .finally(() => {
+      inflight = null;
+    });
+
+  return inflight;
+}
+
+/** True once the dataset is in memory. */
+export function worldAirportsReady(): boolean {
+  return cache !== null;
+}
+
+function toProfile(row: WorldAirportRow): AirportProfile {
+  return {
+    iata: row.i,
+    name: row.n,
+    city: row.c || row.n,
+    ...CLASS_DEFAULTS[row.t],
+    busy: row.t === 'L',
+    notes: undefined,
+  };
+}
+
+/** Look up an untuned airport by IATA. Returns null before the data loads. */
+export function getWorldAirport(iata?: string | null): AirportProfile | null {
+  if (!iata || !cache) return null;
+  const code = iata.trim().toUpperCase();
+  const row = cache.find((r) => r.i === code);
+  return row ? toProfile(row) : null;
+}
+
+/**
+ * Search the long tail.
+ *
+ * Large airports outrank medium ones at equal match quality — someone typing
+ * "PAR" almost certainly wants Charles de Gaulle, not a regional strip.
+ */
+export function searchWorldAirports(query: string, limit = 6): AirportProfile[] {
+  if (!cache) return [];
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+
+  const scored: { row: WorldAirportRow; score: number }[] = [];
+  for (const row of cache) {
+    const iata = row.i.toLowerCase();
+    const city = row.c.toLowerCase();
+    const name = row.n.toLowerCase();
+
+    let score = -1;
+    if (iata === q) score = 0;
+    else if (iata.startsWith(q)) score = 1;
+    else if (city.startsWith(q)) score = 2;
+    else if (name.startsWith(q)) score = 3;
+    else if (city.includes(q)) score = 4;
+    else if (name.includes(q)) score = 5;
+    if (score < 0) continue;
+
+    // Size tiebreak, never a match-quality override.
+    scored.push({ row, score: score * 2 + (row.t === 'L' ? 0 : 1) });
+  }
+
+  scored.sort((a, b) => a.score - b.score || a.row.i.localeCompare(b.row.i));
+  return scored.slice(0, limit).map((s) => toProfile(s.row));
+}

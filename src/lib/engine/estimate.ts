@@ -36,6 +36,7 @@
 
 import { subMinutes } from 'date-fns';
 import { getAirportProfile, DEFAULT_AIRPORT_BUFFERS } from './airports';
+import { getWorldAirport } from './worldAirports';
 import {
   resolveAirline,
   airlineCodeFromFlightNumber,
@@ -147,7 +148,9 @@ export function parseDepartureDateTime(date: string, time: string): Date {
 }
 
 function resolveBuffers(iata?: string | null) {
-  const profile = getAirportProfile(iata);
+  // Tuned profile first; fall back to the size-class defaults from the
+  // world dataset so 3,271 airports work instead of 35.
+  const profile = getAirportProfile(iata) ?? getWorldAirport(iata);
   return {
     profile,
     security: profile?.securityBufferMin ?? DEFAULT_AIRPORT_BUFFERS.securityBufferMin,
