@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import { AirportPicker } from './AirportPicker';
 import { FlightNumberInput } from './FlightNumberInput';
+import { ItineraryPaste } from './ItineraryPaste';
 import { Field, Section, Segmented, Toggle, NumberStepper } from './ui';
 import {
   BUFFER_LEVELS,
@@ -204,6 +205,20 @@ export function DetailedPlanner({
         title="Flight number"
         description="Look it up and we'll fill in your airport — and use your airline's real deadlines."
       >
+        <ItineraryPaste
+          onParsed={(p) =>
+            onChange({
+              ...value,
+              flightInfo: {
+                ...flightInfo,
+                flightNumber: p.flightNumber ?? flightInfo.flightNumber,
+                departureDate: p.departureDate ?? flightInfo.departureDate,
+                departureTime: p.departureTime ?? flightInfo.departureTime,
+                originAirportIata: p.originAirportIata ?? flightInfo.originAirportIata,
+              },
+            })
+          }
+        />
         <FlightNumberInput
           value={flightInfo.flightNumber}
           onChange={(v) => setFlight({ flightNumber: v })}
