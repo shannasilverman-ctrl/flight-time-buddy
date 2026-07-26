@@ -1,0 +1,188 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Flight Time Buddy — design tokens.
+ *
+ * All colour lives here as HSL triplets so both themes stay in lockstep and
+ * components never hard-code a colour. Palette: "predawn departure" — deep
+ * indigo night, sunrise amber for the moment that matters.
+ */
+
+@layer base {
+  :root {
+    --background: 220 30% 98%;
+    --surface: 0 0% 100%;
+    --surface-raised: 220 40% 99%;
+    --foreground: 224 45% 12%;
+    --muted: 220 20% 94%;
+    --muted-foreground: 220 12% 44%;
+
+    --primary: 231 60% 52%;
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 231 70% 95%;
+
+    --accent: 32 95% 50%;
+    --accent-foreground: 25 60% 12%;
+    --accent-soft: 38 100% 94%;
+
+    --success: 158 64% 38%;
+    --warning: 38 92% 46%;
+    --danger: 0 72% 51%;
+
+    --border: 220 18% 88%;
+    --input: 220 20% 96%;
+    --ring: 231 60% 52%;
+
+    --radius: 1rem;
+
+    --shadow-card: 0 1px 2px hsl(224 45% 12% / 0.04), 0 8px 24px -8px hsl(224 45% 12% / 0.10);
+    --shadow-lift: 0 2px 4px hsl(224 45% 12% / 0.06), 0 16px 40px -12px hsl(231 60% 40% / 0.22);
+  }
+
+  .dark {
+    --background: 226 40% 7%;
+    --surface: 226 32% 11%;
+    --surface-raised: 226 30% 14%;
+    --foreground: 220 30% 96%;
+    --muted: 226 24% 18%;
+    --muted-foreground: 220 14% 65%;
+
+    --primary: 231 82% 70%;
+    --primary-foreground: 226 45% 10%;
+    --primary-soft: 231 40% 20%;
+
+    --accent: 36 100% 60%;
+    --accent-foreground: 30 60% 10%;
+    --accent-soft: 33 50% 20%;
+
+    --success: 158 58% 48%;
+    --warning: 38 92% 58%;
+    --danger: 0 70% 62%;
+
+    --border: 226 22% 22%;
+    --input: 226 26% 17%;
+    --ring: 231 82% 70%;
+
+    --shadow-card: 0 1px 2px hsl(0 0% 0% / 0.30), 0 8px 24px -8px hsl(0 0% 0% / 0.50);
+    --shadow-lift: 0 2px 4px hsl(0 0% 0% / 0.36), 0 16px 40px -12px hsl(0 0% 0% / 0.60);
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+      "Helvetica Neue", Arial, sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    min-height: 100dvh;
+  }
+
+  /* The whole product is about numbers lining up. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-[var(--radius)] border border-border bg-surface;
+    box-shadow: var(--shadow-card);
+  }
+
+  .card-lift {
+    @apply rounded-[var(--radius)] border border-border bg-surface;
+    box-shadow: var(--shadow-lift);
+  }
+
+  .field {
+    @apply w-full rounded-xl border border-border bg-input px-3.5 text-base text-foreground
+           placeholder:text-muted-foreground/70
+           focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30;
+    min-height: 3rem;
+  }
+
+  .btn {
+    @apply inline-flex select-none items-center justify-center gap-2 rounded-xl
+           text-sm font-semibold transition-colors
+           disabled:pointer-events-none disabled:opacity-50;
+    min-height: 2.75rem;
+    padding-inline: 1rem;
+  }
+
+  .btn-primary {
+    @apply btn bg-primary text-primary-foreground hover:bg-primary/90;
+  }
+
+  .btn-accent {
+    @apply btn bg-accent text-accent-foreground hover:bg-accent/90;
+  }
+
+  .btn-ghost {
+    @apply btn border border-border bg-surface text-foreground hover:bg-muted;
+  }
+
+  .btn-quiet {
+    @apply btn text-muted-foreground hover:bg-muted hover:text-foreground;
+  }
+
+  /* Segmented control used for mode + choice inputs. */
+  .seg {
+    @apply flex w-full gap-1 rounded-xl bg-muted p-1;
+  }
+
+  .seg-item {
+    @apply flex-1 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground
+           transition-colors hover:text-foreground;
+    min-height: 2.5rem;
+  }
+
+  .seg-item[data-active='true'] {
+    @apply bg-surface text-foreground;
+    box-shadow: var(--shadow-card);
+  }
+}
+
+@layer utilities {
+  .animate-rise {
+    animation: rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .sr-only-focusable:not(:focus):not(:focus-within) {
+    @apply sr-only;
+  }
+}

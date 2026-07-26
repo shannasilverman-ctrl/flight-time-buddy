@@ -1,0 +1,363 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Plane, Bookmark, Sun, Moon, ArrowLeft } from 'lucide-react';
+import {
+  estimateQuick,
+  estimateDetailed,
+  makeDefaultQuickInput,
+  makeDefaultDetailedInput,
+  getAirportProfile,
+  type QuickInput,
+  type DetailedInput,
+  type TimelineResult,
+  type BufferLevel,
+} from '@/lib/engine';
+import {
+  loadTrips,
+  saveTrip,
+  deleteTrip,
+  loadPreferences,
+  savePreferences,
+  type SavedTrip,
+} from '@/lib/storage';
+import { Segmented } from '@/components/ui';
+import { QuickPlanner, DetailedPlanner, type Mode } from '@/components/Planner';
+import { TimelineView } from '@/components/TimelineView';
+import { SavedTrips } from '@/components/SavedTrips';
+import { cn } from '@/lib/cn';
+
+type View = 'plan' | 'result' | 'trips';
+type Theme = 'light' | 'dark' | 'system';
+
+function resolveTheme(theme: Theme): 'light' | 'dark' {
+  if (theme !== 'system') return theme;
+  return typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light';
+}
+
+export default function App() {
+  const prefs = useMemo(() => loadPreferences(), []);
+
+  const [theme, setTheme] = useState<Theme>(prefs.theme);
+  const [view, setView] = useState<View>('plan');
+  const [mode, setMode] = useState<Mode>('quick');
+
+  const [quick, setQuick] = useState<QuickInput>(() => ({
+    ...makeDefaultQuickInput(),
+    originAirportIata: prefs.originAirportIata,
+    travelMinutes: prefs.travelMinutes,
+    bufferLevel: prefs.bufferLevel as BufferLevel,
+  }));
+
+  const [detailed, setDetailed] = useState<DetailedInput>(() => {
+    const base = makeDefaultDetailedInput();
+    return {
+      ...base,
+      flightInfo: { ...base.flightInfo, originAirportIata: prefs.originAirportIata },
+      travelPreferences: {
+        hasPreCheck: prefs.hasPreCheck,
+        hasGlobalEntry: prefs.hasGlobalEntry,
+        hasClearPass: prefs.hasClearPass,
+      },
+      transportInfo: { ...base.transportInfo, estimatedTravelTime: prefs.travelMinutes },
+    };
+  });
+
+  const [result, setResult] = useState<TimelineResult | null>(null);
+  const [resultFlightNumber, setResultFlightNumber] = useState<string>('');
+  const [trips, setTrips] = useState<SavedTrip[]>(() => loadTrips());
+  const [savedThis, setSavedThis] = useState(false);
+
+  // --- theme --------------------------------------------------------------
+  useEffect(() => {
+    const applied = resolveTheme(theme);
+    document.documentElement.classList.toggle('dark', applied === 'dark');
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', applied === 'dark' ? '#0b0f1c' : '#f7f8fc');
+  }, [theme]);
+
+  useEffect(() => {
+    if (theme !== 'system') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () =>
+      document.documentElement.classList.toggle('dark', mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [theme]);
+
+  const cycleTheme = () => {
+    const next: Theme = resolveTheme(theme) === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    savePreferences({ theme: next });
+  };
+
+  /**
+   * Switching modes must never discard what the traveller already typed.
+   * The two modes model different depth, not different trips — so the fields
+   * they share (when, where, how long the drive is) carry across.
+   */
+  const switchMode = useCallback(
+    (next: Mode) => {
+      if (next === mode) return;
+
+      if (next === 'detailed') {
+        setDetailed((d) => ({
+          ...d,
+          flightInfo: {
+            ...d.flightInfo,
+            departureDate: quick.departureDate || d.flightInfo.departureDate,
+            departureTime: quick.departureTime || d.flightInfo.departureTime,
+            originAirportIata: quick.originAirportIata ?? d.flightInfo.originAirportIata,
+          },
+          transportInfo: {
+            ...d.transportInfo,
+            estimatedTravelTime: quick.travelMinutes ?? d.transportInfo.estimatedTravelTime,
+          },
+        }));
+      } else {
+        setQuick((q) => ({
+          ...q,
+          departureDate: detailed.flightInfo.departureDate || q.departureDate,
+          departureTime: detailed.flightInfo.departureTime || q.departureTime,
+          originAirportIata: detailed.flightInfo.originAirportIata ?? q.originAirportIata,
+          travelMinutes: detailed.transportInfo.estimatedTravelTime,
+        }));
+      }
+
+      setMode(next);
+    },
+    [mode, quick, detailed],
+  );
+
+  // --- validity -----------------------------------------------------------
+  const quickValid = Boolean(quick.departureDate && quick.departureTime);
+  const detailedValid = Boolean(
+    detailed.flightInfo.departureDate && detailed.flightInfo.departureTime,
+  );
+
+  // --- actions ------------------------------------------------------------
+  const runQuick = useCallback(() => {
+    setResult(estimateQuick(quick));
+    setResultFlightNumber('');
+    setSavedThis(false);
+    setView('result');
+    savePreferences({
+      originAirportIata: quick.originAirportIata ?? '',
+      travelMinutes: quick.travelMinutes ?? 30,
+      bufferLevel: quick.bufferLevel,
+    });
+    window.scrollTo({ top: 0 });
+  }, [quick]);
+
+  const runDetailed = useCallback(() => {
+    setResult(estimateDetailed(detailed));
+    setResultFlightNumber(detailed.flightInfo.flightNumber);
+    setSavedThis(false);
+    setView('result');
+    savePreferences({
+      originAirportIata: detailed.flightInfo.originAirportIata ?? '',
+      travelMinutes: detailed.transportInfo.estimatedTravelTime,
+      hasPreCheck: detailed.travelPreferences.hasPreCheck,
+      hasGlobalEntry: detailed.travelPreferences.hasGlobalEntry,
+      hasClearPass: detailed.travelPreferences.hasClearPass,
+    });
+    window.scrollTo({ top: 0 });
+  }, [detailed]);
+
+  const handleSave = useCallback(() => {
+    if (!result) return;
+    const iata = result.airport?.iata ?? null;
+    const dateLabel = result.departsAt.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+    });
+    const title = resultFlightNumber
+      ? `${resultFlightNumber} · ${dateLabel}`
+      : iata
+        ? `${iata} · ${dateLabel}`
+        : `Trip on ${dateLabel}`;
+
+    const record = saveTrip({
+      title,
+      mode,
+      departsAt: result.departsAt.toISOString(),
+      leaveBy: result.leaveBy.toISOString(),
+      flightNumber: resultFlightNumber || null,
+      originAirportIata: iata,
+      input: mode === 'quick' ? quick : detailed,
+    });
+
+    if (record) {
+      setTrips(loadTrips());
+      setSavedThis(true);
+    }
+  }, [result, resultFlightNumber, mode, quick, detailed]);
+
+  const openTrip = useCallback((trip: SavedTrip) => {
+    if (trip.mode === 'quick') {
+      const input = trip.input as QuickInput;
+      setQuick(input);
+      setMode('quick');
+      setResult(estimateQuick(input));
+      setResultFlightNumber('');
+    } else {
+      const input = trip.input as DetailedInput;
+      setDetailed(input);
+      setMode('detailed');
+      setResult(estimateDetailed(input));
+      setResultFlightNumber(input.flightInfo.flightNumber);
+    }
+    setSavedThis(true);
+    setView('result');
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const handleDelete = useCallback((id: string) => {
+    deleteTrip(id);
+    setTrips(loadTrips());
+  }, []);
+
+  const airportName = getAirportProfile(
+    mode === 'quick' ? quick.originAirportIata : detailed.flightInfo.originAirportIata,
+  )?.city;
+
+  const isDark = resolveTheme(theme) === 'dark';
+
+  return (
+    <div className="min-h-dvh bg-background">
+      <a href="#main" className="sr-only-focusable btn-primary absolute left-4 top-4 z-50">
+        Skip to content
+      </a>
+
+      <header className="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur">
+        <div className="mx-auto flex max-w-app items-center gap-2 px-4 py-3">
+          {view === 'result' ? (
+            <button
+              type="button"
+              onClick={() => setView('plan')}
+              className="btn-quiet h-10 w-10 !px-0"
+              aria-label="Back to planner"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+          ) : (
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary">
+              <Plane className="h-5 w-5 text-primary-foreground" />
+            </span>
+          )}
+
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-sm font-bold text-foreground">
+              Flight Time Buddy
+            </h1>
+            <p className="truncate text-xs text-muted-foreground">
+              {view === 'trips'
+                ? 'Saved on this device'
+                : airportName
+                  ? `Planning from ${airportName}`
+                  : 'Know when to leave'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setView(view === 'trips' ? 'plan' : 'trips')}
+            className={cn('btn-quiet h-10 w-10 !px-0', view === 'trips' && 'text-primary')}
+            aria-label={view === 'trips' ? 'Back to planner' : 'Saved trips'}
+          >
+            <Bookmark className="h-5 w-5" />
+            {trips.length > 0 && view !== 'trips' ? (
+              <span className="absolute ml-5 mt-[-1rem] flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-accent-foreground">
+                {trips.length}
+              </span>
+            ) : null}
+          </button>
+
+          <button
+            type="button"
+            onClick={cycleTheme}
+            className="btn-quiet h-10 w-10 !px-0"
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
+            {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+          </button>
+        </div>
+      </header>
+
+      <main id="main" className="mx-auto max-w-app px-4 pb-16 pt-5">
+        {view === 'plan' ? (
+          <div className="space-y-5">
+            <div className="space-y-1.5 px-1">
+              <h2 className="text-2xl font-bold tracking-tight text-foreground">
+                When should I leave?
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Tell us your flight. We'll work backwards through security, bags, and
+                traffic to the minute you walk out the door.
+              </p>
+            </div>
+
+            <Segmented<Mode>
+              label="Planning mode"
+              value={mode}
+              onChange={switchMode}
+              options={[
+                { value: 'quick', label: 'Quick' },
+                { value: 'detailed', label: 'Detailed' },
+              ]}
+            />
+
+            {mode === 'quick' ? (
+              <QuickPlanner
+                value={quick}
+                onChange={setQuick}
+                onSubmit={runQuick}
+                canSubmit={quickValid}
+              />
+            ) : (
+              <DetailedPlanner
+                value={detailed}
+                onChange={setDetailed}
+                onSubmit={runDetailed}
+                canSubmit={detailedValid}
+              />
+            )}
+          </div>
+        ) : null}
+
+        {view === 'result' && result ? (
+          <TimelineView
+            result={result}
+            flightNumber={resultFlightNumber || undefined}
+            onEdit={() => setView('plan')}
+            onSave={handleSave}
+            saved={savedThis}
+            note={
+              mode === 'quick'
+                ? 'Quick estimate. Switch to Detailed for bags, kids, PreCheck, and accessibility.'
+                : undefined
+            }
+          />
+        ) : null}
+
+        {view === 'trips' ? (
+          <SavedTrips
+            trips={trips}
+            onOpen={openTrip}
+            onDelete={handleDelete}
+            onPlanNew={() => setView('plan')}
+          />
+        ) : null}
+      </main>
+
+      <footer className="mx-auto max-w-app px-4 pb-8 text-center">
+        <p className="text-xs text-muted-foreground">
+          Runs entirely in your browser. No account, no tracking, no data leaves this
+          device.
+        </p>
+      </footer>
+    </div>
+  );
+}

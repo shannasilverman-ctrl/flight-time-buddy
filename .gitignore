@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-ssr
+*.local
+.DS_Store
+.vite
+coverage
+*.log
+
+# Artifacts from the abandoned Kiln pipeline run — not part of the app.
+.kiln/

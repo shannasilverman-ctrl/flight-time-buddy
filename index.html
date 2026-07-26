@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Flight Time Buddy — Know exactly when to leave for the airport</title>
+    <meta
+      name="description"
+      content="Work backwards from your flight through security, bags, and traffic to the minute you should walk out the door. Free, private, no account needed."
+    />
+    <meta name="theme-color" content="#f7f8fc" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Flight Time Buddy" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Flight Time Buddy" />
+    <meta
+      property="og:description"
+      content="Know exactly when to leave for the airport."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Flight Time Buddy",
+        "applicationCategory": "TravelApplication",
+        "operatingSystem": "Any",
+        "description": "Work backwards from your flight to the minute you should leave for the airport.",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      <p style="padding: 2rem; font-family: system-ui, sans-serif">
+        Flight Time Buddy needs JavaScript to calculate your departure timeline.
+      </p>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

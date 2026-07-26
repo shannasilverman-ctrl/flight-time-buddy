@@ -1,0 +1,178 @@
+/**
+ * Tests for the export surfaces: calendar files, share text, and the pure
+ * parts of trip storage.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { buildIcs, formatClock } from './ics';
+import { buildShareText } from './share';
+import { partitionTrips, type SavedTrip } from './storage';
+import { estimateQuick, estimateDetailed, makeDefaultDetailedInput } from './engine';
+
+const sample = () =>
+  estimateQuick({
+    departureDate: '2026-08-14',
+    departureTime: '14:30',
+    bufferLevel: 3,
+    originAirportIata: 'SEA',
+  });
+
+describe('buildIcs', () => {
+  const NOW = new Date(Date.UTC(2026, 6, 26, 12, 0, 0));
+
+  it('emits a well-formed VCALENDAR with CRLF line endings', () => {
+    const ics = buildIcs(sample(), { now: NOW });
+    expect(ics.startsWith('BEGIN:VCALENDAR\r\n')).toBe(true);
+    expect(ics.endsWith('END:VCALENDAR')).toBe(true);
+    expect(ics).toContain('VERSION:2.0');
+    expect(ics).toContain('BEGIN:VEVENT');
+    expect(ics).toContain('END:VEVENT');
+    // Every line break must be CRLF, never a bare LF.
+    expect(/(?<!\r)\n/.test(ics)).toBe(false);
+  });
+
+  it('starts the event at leave-by and ends at departure', () => {
+    const result = sample();
+    const ics = buildIcs(result, { now: NOW });
+    // 12:30 local on 2026-08-14 → floating local time, no Z
+    expect(ics).toContain('DTSTART:20260814T123000');
+    expect(ics).toContain('DTEND:20260814T143000');
+    expect(ics).not.toContain('DTSTART:20260814T123000Z');
+  });
+
+  it('includes a 15-minute heads-up alarm', () => {
+    const ics = buildIcs(sample(), { now: NOW });
+    expect(ics).toContain('BEGIN:VALARM');
+    expect(ics).toContain('TRIGGER:-PT15M');
+    expect(ics).toContain('END:VALARM');
+  });
+
+  it('carries the airport as the location', () => {
+    const ics = buildIcs(sample(), { now: NOW });
+    expect(ics).toContain('LOCATION:Seattle–Tacoma Intl');
+  });
+
+  it('omits LOCATION when no airport was chosen', () => {
+    const noAirport = estimateQuick({
+      departureDate: '2026-08-14',
+      departureTime: '14:30',
+      bufferLevel: 3,
+    });
+    expect(buildIcs(noAirport, { now: NOW })).not.toContain('LOCATION:');
+  });
+
+  it('escapes commas, semicolons, and newlines in text fields', () => {
+    const ics = buildIcs(sample(), { now: NOW, flightNumber: 'AA100' });
+    const desc = ics.split('\r\n').find((l) => l.startsWith('DESCRIPTION:'))!;
+    // The agenda contains newlines; they must be escaped, not literal.
+    expect(desc).toContain('\\n');
+    // Unescaped separators would corrupt the property.
+    expect(/(?<!\\),/.test(desc.slice('DESCRIPTION:'.length))).toBe(false);
+  });
+
+  it('folds long lines to 75 octets', () => {
+    const ics = buildIcs(sample(), { now: NOW, flightNumber: 'AA100' });
+    for (const line of ics.split('\r\n')) {
+      expect(line.length).toBeLessThanOrEqual(75);
+    }
+  });
+
+  it('produces a stable UID for the same departure', () => {
+    const a = buildIcs(sample(), { now: NOW });
+    const b = buildIcs(sample(), { now: NOW });
+    const uid = (s: string) => s.split('\r\n').find((l) => l.startsWith('UID:'));
+    expect(uid(a)).toBe(uid(b));
+  });
+});
+
+describe('buildShareText', () => {
+  it('leads with the leave-by time, before the departure line', () => {
+    const text = buildShareText(sample());
+    expect(text).toContain('Leave by 12:30 PM');
+    // The departure entry is the timestamped line, not the "Departure plan" header.
+    expect(text.indexOf('Leave by')).toBeLessThan(text.indexOf('2:30 PM  Departure'));
+  });
+
+  it('lists every step and the departure', () => {
+    const result = sample();
+    const text = buildShareText(result, 'AA100');
+    for (const step of result.steps) {
+      expect(text).toContain(step.label);
+    }
+    expect(text).toContain('Flight AA100');
+    expect(text).toContain('Departure');
+  });
+
+  it('works for a detailed plan with optional steps present', () => {
+    const base = makeDefaultDetailedInput();
+    const result = estimateDetailed({
+      ...base,
+      flightInfo: {
+        ...base.flightInfo,
+        departureDate: '2026-08-14',
+        departureTime: '14:30',
+        originAirportIata: 'ORD',
+      },
+      transportInfo: { method: 'driving', estimatedTravelTime: 45, needsParking: true },
+      tripDetails: {
+        ...base.tripDetails,
+        bagType: 'checked',
+        travelingWithKids: true,
+        numberOfKids: 2,
+      },
+    });
+    const text = buildShareText(result, 'UA22');
+    expect(text).toContain('Check bags');
+    expect(text).toContain('Park & shuttle');
+    expect(text).toContain('Kids prep time');
+  });
+});
+
+describe('formatClock', () => {
+  it('renders 12-hour times without a leading zero', () => {
+    expect(formatClock(new Date(2026, 7, 14, 9, 5))).toBe('9:05 AM');
+    expect(formatClock(new Date(2026, 7, 14, 14, 30))).toBe('2:30 PM');
+    expect(formatClock(new Date(2026, 7, 14, 0, 0))).toBe('12:00 AM');
+    expect(formatClock(new Date(2026, 7, 14, 12, 0))).toBe('12:00 PM');
+  });
+});
+
+describe('partitionTrips', () => {
+  const trip = (id: string, departsAt: string): SavedTrip => ({
+    id,
+    title: id,
+    mode: 'quick',
+    departsAt,
+    leaveBy: departsAt,
+    flightNumber: null,
+    originAirportIata: null,
+    createdAt: departsAt,
+    input: { departureDate: '2026-08-14', departureTime: '14:30', bufferLevel: 3 },
+  });
+
+  it('splits on the reference time, not the wall clock', () => {
+    const now = new Date('2026-08-14T12:00:00Z');
+    const { upcoming, past } = partitionTrips(
+      [
+        trip('old', '2026-08-01T12:00:00Z'),
+        trip('future', '2026-09-01T12:00:00Z'),
+        trip('now', '2026-08-14T12:00:00Z'),
+      ],
+      now,
+    );
+    expect(upcoming.map((t) => t.id)).toEqual(['future', 'now']);
+    expect(past.map((t) => t.id)).toEqual(['old']);
+  });
+
+  it('treats a departure exactly at now as upcoming', () => {
+    const now = new Date('2026-08-14T12:00:00Z');
+    const { upcoming } = partitionTrips([trip('edge', '2026-08-14T12:00:00Z')], now);
+    expect(upcoming).toHaveLength(1);
+  });
+
+  it('returns empty lists for no trips', () => {
+    const { upcoming, past } = partitionTrips([], new Date());
+    expect(upcoming).toEqual([]);
+    expect(past).toEqual([]);
+  });
+});
