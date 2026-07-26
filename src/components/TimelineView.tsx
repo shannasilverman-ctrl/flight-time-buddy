@@ -271,7 +271,10 @@ export function TimelineView({
                 <button
                   type="button"
                   onClick={onEdit}
-                  className="font-medium text-primary underline underline-offset-2"
+                  // Inline links inside body copy are still tap targets. This
+                  // was 133x16px; padding + inline-block gives it real height
+                  // without breaking the sentence it sits in.
+                  className="-my-1 inline-block py-1.5 font-medium text-primary underline underline-offset-2"
                 >
                   Add your flight number
                 </button>{' '}

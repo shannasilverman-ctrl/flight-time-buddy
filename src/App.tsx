@@ -259,13 +259,13 @@ export default function App() {
             <button
               type="button"
               onClick={() => setView('plan')}
-              className="btn-quiet h-10 w-10 !px-0"
+              className="btn-quiet h-11 w-11 !px-0"
               aria-label="Back to planner"
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
           ) : (
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary">
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary">
               <Plane className="h-5 w-5 text-primary-foreground" />
             </span>
           )}
@@ -286,7 +286,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setView(view === 'trips' ? 'plan' : 'trips')}
-            className={cn('btn-quiet h-10 w-10 !px-0', view === 'trips' && 'text-primary')}
+            className={cn('btn-quiet h-11 w-11 !px-0', view === 'trips' && 'text-primary')}
             aria-label={view === 'trips' ? 'Back to planner' : 'Saved trips'}
           >
             <Bookmark className="h-5 w-5" />
@@ -300,7 +300,7 @@ export default function App() {
           <button
             type="button"
             onClick={cycleTheme}
-            className="btn-quiet h-10 w-10 !px-0"
+            className="btn-quiet h-11 w-11 !px-0"
             aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
           >
             {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}

@@ -127,7 +127,7 @@ export function QuickPlanner({
             step={1}
             value={value.bufferLevel}
             onChange={(e) => set('bufferLevel', Number(e.target.value) as BufferLevel)}
-            className="w-full accent-[hsl(var(--primary))]"
+            className="slider"
             aria-label="Buffer level"
             aria-valuetext={buffer.label}
           />

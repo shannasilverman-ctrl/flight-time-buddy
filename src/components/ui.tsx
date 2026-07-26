@@ -284,7 +284,7 @@ export function NumberStepper({
               onChange(clamp(value - step));
             }
           }}
-          className="tnum w-14 rounded-lg border border-transparent bg-transparent px-1 py-1 text-center text-lg font-semibold text-foreground hover:border-border focus:border-primary focus:bg-input focus:outline-none focus:ring-2 focus:ring-ring/30"
+          className="tnum h-11 w-16 rounded-lg border border-transparent bg-transparent px-1 text-center text-lg font-semibold text-foreground hover:border-border focus:border-primary focus:bg-input focus:outline-none focus:ring-2 focus:ring-ring/30"
         />
         {suffix ? <span className="text-sm text-muted-foreground">{suffix}</span> : null}
       </div>

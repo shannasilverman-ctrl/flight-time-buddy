@@ -51,7 +51,7 @@ export function AirportPicker({
         <button
           type="button"
           onClick={() => onChange('')}
-          className="btn-quiet h-9 w-9 shrink-0 !px-0"
+          className="btn-quiet h-11 w-11 shrink-0 !px-0"
           aria-label="Clear airport"
         >
           <X className="h-4 w-4" />
