@@ -272,8 +272,11 @@ had not started.</p>
 </ul>
 
 <h2>Free, private, no account</h2>
-<p>Everything runs in your browser. No sign-up, no tracking, nothing leaves your
-device, and it works offline once loaded.</p>
+<p>Everything runs in your browser. No sign-up, no tracking, no analytics, and it
+works offline once loaded. Your trips are stored on your own device.</p>
+<p class="muted">The one exception, stated plainly: if you use the optional flight-number
+lookup, your browser asks a public flight-route database directly. That is the only
+outbound request the app ever makes, and only when you press the button.</p>
 
 <h2>Airport guides</h2>
 <ul class="grid">

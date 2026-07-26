@@ -76,6 +76,7 @@ function referenceDetailed(state: DetailedInput) {
   const departsAt = parseDepartureDateTime(flightInfo.departureDate, flightInfo.departureTime);
   const isIntl = tripDetails.isInternational;
   const { bagDropCutoffMin, boardingStartMin } = cutoffsFor(airline, isIntl);
+  void boardingStartMin;
 
   const travel = mul(transportInfo.estimatedTravelTime);
   const parking = transportInfo.needsParking ? mul(20) : 0;
@@ -130,7 +131,12 @@ function referenceDetailed(state: DetailedInput) {
   const gatePath = travel + parking + arrive + kids + chair + bags + sec + gate;
 
   const boardingAt = subMinutes(departsAt, boardingStartMin);
-  const leaveForGate = subMinutes(boardingAt, gatePath);
+  // Delta international closes the gate (T-45) BEFORE boarding starts (T-35),
+  // so the anchor is whichever comes first — not boarding unconditionally.
+  const { gateCloseMin } = cutoffsFor(airline, isIntl);
+  const gateCloseAt = subMinutes(departsAt, gateCloseMin);
+  const gateAnchor = new Date(Math.min(boardingAt.getTime(), gateCloseAt.getTime()));
+  const leaveForGate = subMinutes(gateAnchor, gatePath);
 
   let leaveForBags = leaveForGate;
   let bagDeadline: Date | null = null;

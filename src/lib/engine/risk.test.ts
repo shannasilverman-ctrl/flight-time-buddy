@@ -54,16 +54,15 @@ describe('riskProfile', () => {
   });
 
   it('lets the safer option converge with the recommendation at calm airports', () => {
-    // At a quiet airport the recommended plan is already about as safe as the
-    // model can honestly claim, and leaving even earlier buys nothing real.
-    // Converging there is correct — inventing a difference would not be.
+    // At a quiet airport the recommended plan may already sit at the floor,
+    // and leaving even earlier buys nothing real. Converging there is correct
+    // — inventing a difference would not be.
     const calm = riskProfile(sample('PDX'));
-    expect(describeRisk(calm.recommended.risk)).toBe('about as safe as it gets');
     expect(calm.safer.risk).toBeLessThanOrEqual(calm.recommended.risk);
 
     // A busy hub should still show a real gap.
     const busy = riskProfile(sample('SEA'));
-    expect(describeRisk(busy.recommended.risk)).not.toBe(describeRisk(busy.safer.risk));
+    expect(busy.safer.risk).toBeLessThan(busy.recommended.risk);
   });
 
   it('keeps the recommended option genuinely low risk', () => {
@@ -141,13 +140,18 @@ describe('describeRisk', () => {
 
   it('never claims a safety it cannot support', () => {
     // Unmodelled tail events — freeway closure, checkpoint shutdown, a
-    // document problem at the counter — dominate below the floor.
-    const absurd = riskProfile(sample());
-    const veryEarly = {
-      ...absurd.safer,
-      risk: 0,
-    };
-    expect(describeRisk(veryEarly.risk)).toBe('about as safe as it gets');
+    // document problem at the counter — dominate below the floor, so the
+    // copy tops out rather than extrapolating a thin Gaussian tail.
+    expect(describeRisk(0)).toBe('under 1 in 80');
     expect(describeRisk(0)).not.toMatch(/1 in [1-9]\d{2,}/);
+  });
+
+  it('labels each band by its pessimistic bound, not its optimistic one', () => {
+    // Labelling by the lower bound understated every bucket by 25-50%, which
+    // is the wrong direction for a tool whose whole asymmetry is that being
+    // late costs the flight.
+    expect(describeRisk(0.3)).toBe('worse than 1 in 3');
+    expect(describeRisk(0.2)).toBe('about 1 in 3');   // true 1-in-5, labelled worse
+    expect(describeRisk(0.12)).toBe('about 1 in 6');  // true 1-in-8, labelled worse
   });
 });

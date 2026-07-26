@@ -169,6 +169,7 @@ function emptyResult(departsAt: Date, airline: AirlineProfile): TimelineResult {
     gateCloseAt: departsAt,
     boardingAt: departsAt,
     feasible: true,
+    paddingFactor: 1,
   };
 }
 
@@ -184,6 +185,21 @@ interface Leg {
   duration: number;
   icon: TimelineStep['icon'];
   description: string;
+}
+
+/**
+ * The moment you must already be standing at the gate.
+ *
+ * Normally boarding starts before the gate closes, so targeting boarding is
+ * the stricter goal. But that is not universal: Delta's international gate
+ * closes at T-45 while boarding begins at T-35, so anchoring to boarding
+ * alone plans an arrival TEN MINUTES AFTER the door has shut — while the UI
+ * cheerfully displays the gate-close time in red just below it.
+ *
+ * Always take whichever comes first.
+ */
+function gateAnchorFor(boardingAt: Date, gateCloseAt: Date): Date {
+  return new Date(Math.min(boardingAt.getTime(), gateCloseAt.getTime()));
 }
 
 function layBackwards(anchor: Date, legs: Leg[]): TimelineStep[] {
@@ -241,7 +257,7 @@ export function estimateQuick(input: QuickInput): TimelineResult {
       description: 'Restroom, snacks, or a breath' },
   ];
   const gatePathMinutes = gateLegs.reduce((a, l) => a + l.duration, 0);
-  const leaveForGate = subMinutes(boardingAt, gatePathMinutes);
+  const leaveForGate = subMinutes(gateAnchorFor(boardingAt, gateCloseAt), gatePathMinutes);
 
   // Path B — get the bag accepted before the counter cuts off.
   let leaveForBags = leaveForGate;
@@ -273,6 +289,7 @@ export function estimateQuick(input: QuickInput): TimelineResult {
     gateCloseAt,
     boardingAt,
     feasible: true,
+    paddingFactor: multiplier,
   };
 }
 
@@ -395,9 +412,9 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
       description: 'Finding the gate, restroom, snacks' },
   ];
 
-  // Path A — everything, anchored to boarding.
+  // Path A — everything, anchored to whichever of boarding/gate-close is first.
   const gatePathMinutes = legs.reduce((a, l) => a + l.duration, 0);
-  const leaveForGate = subMinutes(boardingAt, gatePathMinutes);
+  const leaveForGate = subMinutes(gateAnchorFor(boardingAt, gateCloseAt), gatePathMinutes);
 
   // Path B — up to and including bag drop, anchored to the bag cutoff.
   let leaveForBags = leaveForGate;
@@ -428,5 +445,6 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
     gateCloseAt,
     boardingAt,
     feasible: now ? leaveBy.getTime() >= now.getTime() : true,
+    paddingFactor: styleMultiplier * mobilityMultiplier,
   };
 }

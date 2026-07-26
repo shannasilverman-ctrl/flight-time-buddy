@@ -187,9 +187,14 @@ all 35 airports on the international path, and a maximally-loaded worst case.
 
 ## Privacy
 
-Everything stays on the device. Saved trips and preferences live in
-`localStorage`; clearing site data removes them. There are no analytics, no
-cookies, no network calls, and no accounts.
+Saved trips and preferences live in `localStorage`; clearing site data removes
+them. There are no analytics, no cookies, and no accounts.
+
+**One exception, stated plainly:** the optional flight-number lookup calls
+`api.adsbdb.com` directly from your browser, which means that third party sees
+the flight number and your IP. It fires only when you press the lookup button —
+never as you type — and everything else works without it. No server of ours is
+involved, because there isn't one.
 
 ---
 

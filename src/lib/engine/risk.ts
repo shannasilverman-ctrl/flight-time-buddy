@@ -60,29 +60,80 @@ export interface RiskProfile {
  * risk to the point where the app's own recommendation looks reckless, which
  * is both wrong and self-defeating.
  */
+/**
+ * Sum of the legs the traveller actually traverses, at TYPICAL pace.
+ *
+ * Two corrections matter here, and getting either wrong inverts the answer:
+ *
+ *  1. `totalMinutes` is door-to-DEPARTURE — it includes the airline's fixed
+ *     boarding offset, which is schedule, not journey. You do not "traverse"
+ *     the 35 minutes between boarding and wheels-up, so it carries no
+ *     variance and must not inflate sigma.
+ *  2. Every leg has been multiplied by the traveller's padding factor. The
+ *     underlying distribution is centred on the UNPADDED durations; the
+ *     padding is slack, not journey.
+ */
+function typicalLegs(result: TimelineResult): { security: number; rest: number } {
+  const f = result.paddingFactor > 0 ? result.paddingFactor : 1;
+  const security = (result.steps.find((s) => s.id === 'security')?.duration ?? 0) / f;
+  const travelled = result.steps.reduce((a, s) => a + s.duration, 0) / f;
+  return { security, rest: Math.max(0, travelled - security) };
+}
+
 function sigmaMinutes(result: TimelineResult): number {
-  const security = result.steps.find((s) => s.id === 'security')?.duration ?? 0;
-  const rest = Math.max(0, result.totalMinutes - security);
+  const { security, rest } = typicalLegs(result);
 
   // Security dominates; a busy hub widens its tail further.
   const securitySigma = security * (result.airport?.busy ? 0.4 : 0.32);
   const restSigma = rest * 0.1;
 
-  // Independent-ish components add in quadrature, not linearly.
-  return Math.sqrt(securitySigma ** 2 + restSigma ** 2);
+  /**
+   * Combined with a correlation term, not naive quadrature.
+   *
+   * Security queues and road traffic peak at the same hours, so treating them
+   * as independent understates the spread — the one place a safety-critical
+   * model must not be optimistic. rho = 0.3 is a judgement, not a measurement,
+   * and is flagged as such below.
+   */
+  const rho = 0.3;
+  return Math.sqrt(
+    securitySigma ** 2 + restSigma ** 2 + 2 * rho * securitySigma * restSigma,
+  );
 }
 
 /**
- * Slack the plan already contains beyond what it admits to.
+ * Minutes of genuine headroom the plan holds before the binding deadline.
  *
- * The airport security figures are documented as "conservative-leaning so we
- * never make travellers miss flights" — they sit above the typical wait, not
- * at it. Treating a deliberately padded estimate as the median double-counts
- * the caution and makes every option look riskier than it is.
+ * This is the quantity risk actually depends on, and computing it correctly is
+ * what fixes the model's worst defect: previously a more cautious travel style
+ * lengthened the journey, which inflated sigma while the measured slack stayed
+ * fixed — so the app reported HIGHER risk for a plan that left 74 minutes
+ * earlier. Padding must show up as slack, never as variance.
  */
-function conservatismCreditMinutes(result: TimelineResult): number {
-  const security = result.steps.find((s) => s.id === 'security')?.duration ?? 0;
-  return security * 0.1;
+function slackMinutes(result: TimelineResult): number {
+  const { security, rest } = typicalLegs(result);
+  const typicalJourney = security + rest;
+  const plannedJourney = result.steps.reduce((a, s) => a + s.duration, 0);
+
+  // 1. Padding the traveller bought by choosing a cautious style.
+  const padding = Math.max(0, plannedJourney - typicalJourney);
+
+  // 2. The airport security figures are documented as conservative-leaning —
+  //    they sit above the typical wait, so treating them as medians
+  //    double-counts the caution.
+  const conservatism = security * 0.1;
+
+  /**
+   * 3. Headroom between arriving at the gate and the door actually shutting.
+   *    Only applies when boarding is the binding constraint: there is no
+   *    grace period at a bag counter, it simply closes.
+   */
+  const builtIn =
+    result.binding === 'boarding'
+      ? Math.max(0, (result.gateCloseAt.getTime() - result.boardingAt.getTime()) / 60000)
+      : 0;
+
+  return padding + conservatism + builtIn;
 }
 
 /**
@@ -94,19 +145,19 @@ function conservatismCreditMinutes(result: TimelineResult): number {
  * headroom overstates the risk of every option and flattens the differences
  * between them.
  */
-function riskForSlack(result: TimelineResult, slackMinutes: number): number {
-  if (result.totalMinutes <= 0) return 0.001;
+function riskForSlack(result: TimelineResult, extraMinutes: number): number {
+  if (result.totalMinutes <= 0) return 0.012;
 
   const sigma = sigmaMinutes(result);
-  if (sigma <= 0) return 0.001;
+  if (sigma <= 0) return 0.012;
 
-  // Headroom the plan already contains: boarding start → gate close.
-  const builtIn = Math.max(
-    0,
-    (result.gateCloseAt.getTime() - result.boardingAt.getTime()) / 60000,
-  );
+  const slack = slackMinutes(result) + extraMinutes;
 
-  const z = (slackMinutes + builtIn + conservatismCreditMinutes(result)) / sigma;
+  // Negative slack means the plan is already past a hard deadline. No tail
+  // approximation applies; it simply does not work.
+  if (slack <= 0) return 0.5;
+
+  const z = slack / sigma;
   const p = 0.5 * erfc(z / Math.SQRT2);
 
   /**
@@ -136,17 +187,28 @@ function erfc(x: number): number {
   return x >= 0 ? r : 2 - r;
 }
 
-/** "roughly 1 in 50" — deliberately coarse, never a decimal. */
+/**
+ * Coarse odds — never a decimal, never a percentage.
+ *
+ * Each bucket is labelled with its PESSIMISTIC (upper) bound. Labelling by the
+ * lower bound understated every bucket by 25–50%, which is the wrong direction
+ * for a tool whose entire stated asymmetry is that being early costs
+ * inconvenience while being late costs the flight.
+ *
+ * Always a noun phrase, so callers can append context ("… of rushing") without
+ * producing broken English.
+ */
 export function describeRisk(p: number): string {
-  if (p >= 0.3) return 'roughly 1 in 3';
-  if (p >= 0.17) return 'roughly 1 in 5';
-  if (p >= 0.11) return 'roughly 1 in 8';
-  if (p >= 0.07) return 'roughly 1 in 14';
-  if (p >= 0.045) return 'roughly 1 in 22';
-  if (p >= 0.025) return 'roughly 1 in 40';
-  // The floor in riskForSlack lands here: we never claim better than this,
-  // because unmodelled tail events dominate below it.
-  return 'about as safe as it gets';
+  if (p >= 0.3) return 'worse than 1 in 3';
+  if (p >= 0.17) return 'about 1 in 3';
+  if (p >= 0.11) return 'about 1 in 6';
+  if (p >= 0.07) return 'about 1 in 9';
+  if (p >= 0.045) return 'about 1 in 14';
+  if (p >= 0.025) return 'about 1 in 22';
+  if (p >= 0.012) return 'about 1 in 40';
+  // The floor in riskForSlack lands here. We claim no better, because the
+  // events that actually strand people are not in this model at all.
+  return 'under 1 in 80';
 }
 
 function option(
@@ -174,7 +236,19 @@ function option(
  * risk, or leave earlier and buy it down.
  */
 export function riskProfile(result: TimelineResult): RiskProfile {
-  const later = Math.round(Math.max(12, result.totalMinutes * 0.14));
+  /**
+   * The "leave later" option must stay inside the feasible set.
+   *
+   * Previously it subtracted a flat fraction of the journey with no reference
+   * to any deadline, so on longer trips it routinely proposed leaving well
+   * after the gate had closed — and still described it as "roughly 1 in 3".
+   * It can never eat more than the real headroom, and we keep a couple of
+   * minutes back so the tightest option is tight, not impossible.
+   */
+  const headroom = schedulableHeadroomMinutes(result);
+  const later = Math.round(
+    Math.max(0, Math.min(Math.max(12, result.totalMinutes * 0.14), headroom - 2)),
+  );
   const earlier = Math.round(Math.max(20, result.totalMinutes * 0.22));
 
   return {
@@ -182,4 +256,26 @@ export function riskProfile(result: TimelineResult): RiskProfile {
     recommended: option(result, 0, 'Recommended', 'Our answer for a normal day.'),
     safer: option(result, earlier, 'Relaxed', 'Buy the risk down. Expect to wait at the gate.'),
   };
+}
+
+/**
+ * Minutes you could actually leave later and still make the gate.
+ *
+ * Distinct from `slackMinutes`, and conflating the two is what kept the
+ * "leave later" option landing past the gate. Padding makes a plan
+ * STATISTICALLY safer — the journey will probably beat its estimate — but it
+ * is not time you can spend, because the timeline's own step times already
+ * include it. Leaving later shifts arrival one-for-one.
+ *
+ * The only genuinely schedulable room is the gap between reaching the gate and
+ * the door shutting. At a bag counter there is none: it simply closes.
+ */
+function schedulableHeadroomMinutes(result: TimelineResult): number {
+  if (result.binding === 'bag-drop') return 0;
+  return Math.max(0, (result.gateCloseAt.getTime() - result.boardingAt.getTime()) / 60000);
+}
+
+/** True when leaving later is a real option rather than a fantasy. */
+export function hasTighterOption(result: TimelineResult): boolean {
+  return schedulableHeadroomMinutes(result) > 5;
 }

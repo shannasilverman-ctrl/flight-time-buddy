@@ -6,6 +6,9 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: geolocation=(), microphone=(), camera=(), interest-cohort=()
   Strict-Transport-Security: max-age=31536000; includeSubDomains
+  # Enforces the privacy claim rather than merely asserting it: the only
+  # permitted outbound host is the flight-route lookup.
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://api.adsbdb.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 # Build assets are content-hashed, so they can be cached forever.
 /assets/*

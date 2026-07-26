@@ -41,20 +41,23 @@ function WhenWhere({
   return (
     <Section title="Your flight" description="The scheduled departure time on your ticket.">
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Date">
+        <Field label="Date" htmlFor="ftb-date">
           <input
+            id="ftb-date"
             type="date"
             className="field"
             value={date}
             onChange={(e) => onDate(e.target.value)}
           />
         </Field>
-        <Field label="Departs">
+        <Field label="Departs" htmlFor="ftb-time">
           <input
+            id="ftb-time"
             type="time"
             className="field tnum"
             value={time}
             onChange={(e) => onTime(e.target.value)}
+            aria-label="Scheduled departure time"
           />
         </Field>
       </div>

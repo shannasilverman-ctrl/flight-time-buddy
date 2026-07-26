@@ -2,23 +2,47 @@ import { useId, type ReactNode } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
+/**
+ * A caption above a control.
+ *
+ * Deliberately NOT a <label>. A <label> forwards clicks to its first labelable
+ * descendant, and <button> is labelable — so wrapping these groups in one made
+ * tapping the caption silently activate the first button inside it. Tapping
+ * "Departure airport" cleared the airport; "Travel time" decremented it;
+ * "What are you bringing?" reset the bag type. On mobile the caption is
+ * exactly where thumbs land, and every one of those feeds a safety-critical
+ * calculation.
+ *
+ * Controls inside carry their own accessible names via aria-label or
+ * aria-labelledby.
+ */
 export function Field({
   label,
   hint,
   children,
   className,
+  htmlFor,
 }: {
   label: string;
   hint?: string;
   children: ReactNode;
   className?: string;
+  /** Set only when the field wraps exactly one native form control. */
+  htmlFor?: string;
 }) {
+  const caption = <span className="text-sm font-medium text-muted-foreground">{label}</span>;
   return (
-    <label className={cn('block space-y-1.5', className)}>
-      <span className="text-sm font-medium text-muted-foreground">{label}</span>
+    <div className={cn('block space-y-1.5', className)}>
+      {htmlFor ? (
+        <label htmlFor={htmlFor} className="block">
+          {caption}
+        </label>
+      ) : (
+        caption
+      )}
       {children}
       {hint ? <span className="block text-xs text-muted-foreground">{hint}</span> : null}
-    </label>
+    </div>
   );
 }
 

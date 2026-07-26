@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useMemo } from 'react';
 import type { StepIcon, TimelineResult } from '@/lib/engine';
-import { riskProfile, describeRisk } from '@/lib/engine/risk';
+import { riskProfile, describeRisk, hasTighterOption } from '@/lib/engine/risk';
 import { formatClock, downloadIcs } from '@/lib/ics';
 import { shareTimeline, buildShareText, copyText } from '@/lib/share';
 import { cn } from '@/lib/cn';
@@ -51,6 +51,36 @@ export function TimelineView({
   const [copied, setCopied] = useState(false);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
   const risk = useMemo(() => riskProfile(result), [result]);
+  const showTighter = useMemo(() => hasTighterOption(result), [result]);
+  /** False when we fell back to the conservative default carrier. */
+  const knownAirline = result.airline.code !== '';
+
+  /**
+   * Guard the degenerate result.
+   *
+   * An unparseable date returns an empty timeline with an invalid Date, and
+   * without this the hero rendered the literal string "Invalid Date" as the
+   * answer — complete with a risk figure beside it.
+   */
+  if (!result.steps.length || Number.isNaN(result.departsAt.getTime())) {
+    return (
+      <div className="card space-y-3 p-6 text-center">
+        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft">
+          <AlertTriangle className="h-6 w-6 text-accent-foreground" />
+        </span>
+        <div>
+          <p className="font-semibold text-foreground">That date and time didn&apos;t work</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Check your departure date and time and try again. On the morning clocks
+            go forward, times between 2:00 and 3:00 AM don&apos;t exist.
+          </p>
+        </div>
+        <button type="button" className="btn-primary mt-1" onClick={onEdit}>
+          Back to the form
+        </button>
+      </div>
+    );
+  }
 
   const dateLabel = result.departsAt.toLocaleDateString('en-US', {
     weekday: 'long',
@@ -96,14 +126,21 @@ export function TimelineView({
             <p className="tnum mt-1 font-bold text-primary text-hero">
               {formatClock(result.leaveBy)}
             </p>
+            {/* A 12:30 AM flight means leaving the previous evening. Burying
+                that under a header showing the FLIGHT's date is a 24-hour
+                miss, so it gets full weight here. */}
             {leavesOnEarlierDay ? (
-              <p className="mt-1 text-sm font-medium text-accent-foreground">
-                the day before —{' '}
-                {result.leaveBy.toLocaleDateString('en-US', {
-                  weekday: 'long',
-                  month: 'short',
-                  day: 'numeric',
-                })}
+              <p className="mt-2 flex items-start gap-2 rounded-lg bg-accent-soft px-3 py-2 text-sm font-semibold text-accent-foreground">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  That&apos;s{' '}
+                  {result.leaveBy.toLocaleDateString('en-US', {
+                    weekday: 'long',
+                    month: 'short',
+                    day: 'numeric',
+                  })}{' '}
+                  — the day <em>before</em> your flight.
+                </span>
               </p>
             ) : null}
           </div>
@@ -116,7 +153,10 @@ export function TimelineView({
               </span>
             </span>
             <span className="text-muted-foreground">
-              Door to gate{' '}
+              {/* This is departsAt − leaveBy, which includes the airline's
+                  boarding offset. Calling it "door to gate" made the figure
+                  disagree with the steps below it by up to 72 minutes. */}
+              Door to departure{' '}
               <span className="tnum font-semibold text-foreground">
                 {formatDuration(result.totalMinutes)}
               </span>
@@ -129,36 +169,49 @@ export function TimelineView({
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               If you'd rather leave
             </p>
-            <div className="grid grid-cols-3 gap-2">
-              {[risk.tighter, risk.recommended, risk.safer].map((o, i) => (
-                <div
-                  key={o.label}
-                  className={cn(
-                    'rounded-xl px-2.5 py-2 text-center',
-                    i === 1 ? 'bg-primary-soft' : 'bg-muted',
-                  )}
-                >
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {o.label}
-                  </p>
-                  <p
+            <div
+              className={cn(
+                'grid gap-2',
+                showTighter ? 'grid-cols-3' : 'grid-cols-2',
+              )}
+            >
+              {(showTighter
+                ? [risk.tighter, risk.recommended, risk.safer]
+                : [risk.recommended, risk.safer]
+              ).map((o) => {
+                const isRec = o.label === 'Recommended';
+                return (
+                  <div
+                    key={o.label}
                     className={cn(
-                      'tnum text-sm font-bold',
-                      i === 1 ? 'text-primary' : 'text-foreground',
+                      'rounded-xl px-2.5 py-2 text-center',
+                      isRec ? 'bg-primary-soft' : 'bg-muted',
                     )}
                   >
-                    {formatClock(o.leaveBy)}
-                  </p>
-                  <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">
-                    {describeRisk(o.risk)} rushed
-                  </p>
-                </div>
-              ))}
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      {o.label}
+                    </p>
+                    <p
+                      className={cn(
+                        'tnum text-sm font-bold',
+                        isRec ? 'text-primary' : 'text-foreground',
+                      )}
+                    >
+                      {formatClock(o.leaveBy)}
+                    </p>
+                    <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">
+                      {describeRisk(o.risk)}
+                    </p>
+                  </div>
+                );
+              })}
             </div>
             <p className="text-[11px] leading-snug text-muted-foreground">
-              Rough odds of feeling rushed, based on how much security waits and
-              traffic actually swing. Estimates, not measured miss rates — nobody
-              publishes those.
+              Rough odds of arriving too late to board.{' '}
+              {showTighter
+                ? ''
+                : 'There is no room to leave later on this one — the plan is already tight. '}
+              Estimates of spread, not measured miss rates; nobody publishes those.
             </p>
           </div>
 
@@ -167,8 +220,25 @@ export function TimelineView({
               being buried in the step list. */}
           <div className="space-y-2 rounded-xl bg-muted/60 px-3.5 py-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {result.airline.name} deadlines
+              {knownAirline ? `${result.airline.name} deadlines` : 'Typical airline deadlines'}
             </p>
+            {/* Quick mode never asks which airline you're on, so these are
+                conservative defaults. Presenting a guess as your carrier's
+                published policy — in alarm red — is not honest. */}
+            {!knownAirline ? (
+              <p className="text-xs text-muted-foreground">
+                Estimates for a typical carrier. Cutoffs vary a lot — Southwest closes
+                the gate 10 minutes out, Frontier 20.{' '}
+                <button
+                  type="button"
+                  onClick={onEdit}
+                  className="font-medium text-primary underline underline-offset-2"
+                >
+                  Add your flight number
+                </button>{' '}
+                for your airline&apos;s real deadlines.
+              </p>
+            ) : null}
             {result.bagDropDeadline ? (
               <div className="flex items-baseline justify-between gap-3 text-sm">
                 <span
@@ -205,7 +275,12 @@ export function TimelineView({
               <span className="flex items-center gap-1.5 text-muted-foreground">
                 <AlertTriangle className="h-3.5 w-3.5" /> Gate closes
               </span>
-              <span className="tnum font-semibold text-danger">
+              <span
+                className={cn(
+                  'tnum font-semibold',
+                  knownAirline ? 'text-danger' : 'text-foreground',
+                )}
+              >
                 {formatClock(result.gateCloseAt)}
               </span>
             </div>

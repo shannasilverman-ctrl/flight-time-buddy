@@ -139,6 +139,14 @@ export interface TimelineResult {
    * supplied "now" — i.e. the trip as described cannot be made.
    */
   feasible: boolean;
+  /**
+   * How much the traveller's chosen style inflated every duration.
+   *
+   * 1.0 means no padding. The risk model needs this: without it, a more
+   * cautious style makes the journey longer, which inflated the variance and
+   * made the app report HIGHER risk for a safer plan.
+   */
+  paddingFactor: number;
 }
 
 /** Detailed-mode input. */

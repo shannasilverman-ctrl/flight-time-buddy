@@ -353,9 +353,12 @@ export default function App() {
       </main>
 
       <footer className="mx-auto max-w-app px-4 pb-8 text-center">
+        {/* Precise, because the flight lookup does make one outbound call.
+            "No data leaves this device" was simply false once that shipped. */}
         <p className="text-xs text-muted-foreground">
-          Runs entirely in your browser. No account, no tracking, no data leaves this
-          device.
+          Runs in your browser. No account, no tracking, no analytics. Your trips stay
+          on this device — the only network call is the optional flight lookup, and
+          only when you press the button.
         </p>
       </footer>
     </div>

@@ -149,6 +149,99 @@ describe('hostile and contradictory inputs', () => {
   });
 });
 
+/**
+ * These three invariants were all violated by shipped code. Each one produced
+ * a plausible, confident, wrong answer rather than an error — the failure mode
+ * that actually makes someone miss a flight.
+ */
+describe('safety invariants', () => {
+  it('never plans arrival at the gate after the gate has closed', () => {
+    for (const p of AIRPORT_PROFILES) {
+      for (const a of AIRLINES) {
+        for (const isInternational of [false, true]) {
+          const r = estimateDetailed(mk({
+            flightInfo: { originAirportIata: p.iata, flightNumber: `${a.code}100` } as never,
+            tripDetails: { isInternational, bagType: 'checked' } as never,
+          }));
+          const gate = r.steps.find((s) => s.id === 'gate')!;
+          const atGate = gate.at.getTime() + gate.duration * 60000;
+          expect(atGate, `${p.iata}/${a.code}/intl=${isInternational}`)
+            .toBeLessThanOrEqual(r.gateCloseAt.getTime());
+        }
+      }
+    }
+  });
+
+  it('reports lower risk for more cautious travel styles, never higher', () => {
+    const styles = ['adventurous', 'balanced', 'conservative', 'ultra_conservative'] as const;
+    // Durations are rounded to whole minutes, so adjacent styles can differ by
+    // a hair in the noise. The defect this guards against was a 3x INVERSION,
+    // not a rounding wobble — allow half a percentage point.
+    const EPS = 0.005;
+    for (const iata of ['LAX', 'ATL', 'SEA', 'MIA', 'SFO', 'PDX', 'JFK', 'DEN']) {
+      let previous = Infinity;
+      for (const travelStyle of styles) {
+        const r = riskProfile(estimateDetailed(mk({
+          flightInfo: { originAirportIata: iata } as never,
+          tripDetails: { travelStyle } as never,
+        })));
+        expect(r.recommended.risk, `${iata}/${travelStyle}`).toBeLessThanOrEqual(previous + EPS);
+        previous = r.recommended.risk;
+      }
+    }
+  });
+
+  it('leaves the most cautious style far safer than the least', () => {
+    // The end-to-end direction must be unambiguous, whatever the rounding.
+    for (const iata of ['LAX', 'ATL', 'SEA', 'JFK']) {
+      const loose = riskProfile(estimateDetailed(mk({
+        flightInfo: { originAirportIata: iata } as never,
+        tripDetails: { travelStyle: 'adventurous' } as never,
+      }))).recommended.risk;
+      const tight = riskProfile(estimateDetailed(mk({
+        flightInfo: { originAirportIata: iata } as never,
+        tripDetails: { travelStyle: 'ultra_conservative' } as never,
+      }))).recommended.risk;
+      expect(tight, iata).toBeLessThan(loose);
+    }
+  });
+
+  it('never offers a "leave later" option that lands past a hard deadline', () => {
+    const cases: DetailedInput[] = [
+      mk({ flightInfo: { originAirportIata: 'LAX', flightNumber: 'AA100' } as never,
+           tripDetails: { bagType: 'checked', airportFamiliarity: 'first_time' } as never,
+           transportInfo: { method: 'driving', estimatedTravelTime: 60, needsParking: false } }),
+      mk({ flightInfo: { originAirportIata: 'ATL' } as never,
+           tripDetails: { travelingWithKids: true, numberOfKids: 2, hasStroller: true,
+                          travelStyle: 'ultra_conservative' } as never }),
+      mk({ flightInfo: { originAirportIata: 'JFK', flightNumber: 'AA100' } as never,
+           tripDetails: { bagType: 'checked', isInternational: true,
+                          travelStyle: 'conservative' } as never }),
+      mk({ flightInfo: { originAirportIata: 'DEN', flightNumber: 'DL100' } as never,
+           tripDetails: { isInternational: true } as never }),
+    ];
+
+    for (const input of cases) {
+      const r = estimateDetailed(input);
+      const rp = riskProfile(r);
+      const shiftLater = r.leaveBy.getTime() - rp.tighter.leaveBy.getTime();
+      const gate = r.steps.find((s) => s.id === 'gate')!;
+      const atGate = gate.at.getTime() + gate.duration * 60000 + shiftLater;
+
+      const label = `${input.flightInfo.originAirportIata}/${input.flightInfo.flightNumber}`;
+      expect(atGate, `${label} at gate`).toBeLessThanOrEqual(r.gateCloseAt.getTime());
+
+      // And the bag must still be accepted — check when the counter is
+      // actually reached, not when the traveller leaves home.
+      const bags = r.steps.find((s) => s.id === 'bags');
+      if (r.bagDropDeadline && bags) {
+        const bagDone = bags.at.getTime() + bags.duration * 60000 + shiftLater;
+        expect(bagDone, `${label} bag drop`).toBeLessThanOrEqual(r.bagDropDeadline.getTime());
+      }
+    }
+  });
+});
+
 describe('risk model robustness', () => {
   it('produces finite, bounded probabilities for every airport', () => {
     for (const p of AIRPORT_PROFILES) {

@@ -54,8 +54,18 @@
     --primary-soft: 231 40% 20%;
 
     --accent: 36 100% 60%;
-    --accent-foreground: 30 60% 10%;
-    --accent-soft: 33 50% 20%;
+    /**
+     * Light, not dark.
+     *
+     * This token was inherited from the light theme where it sits on a bright
+     * amber fill. In dark mode it is used as TEXT on --accent-soft and on
+     * --surface, where a near-black value gave a 1.05:1 contrast ratio — the
+     * "leave the day before" note and the "this time has already passed"
+     * alarm were literally invisible. Those are the two warnings most likely
+     * to prevent a missed flight.
+     */
+    --accent-foreground: 38 92% 88%;
+    --accent-soft: 33 45% 22%;
 
     --success: 158 58% 48%;
     --warning: 38 92% 58%;
