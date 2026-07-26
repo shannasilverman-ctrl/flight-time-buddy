@@ -119,7 +119,31 @@ export function parseDepartureDateTime(date: string, time: string): Date {
   ) {
     return new Date(NaN);
   }
-  return new Date(y, m - 1, d, hh, mm, 0, 0);
+
+  /**
+   * Reject out-of-range components explicitly.
+   *
+   * `new Date(2026, 12, 45, 99, 99)` does not throw — it rolls over into
+   * February 2027 and returns a perfectly valid Date. For this product that
+   * is the worst possible failure mode: a typo yields a confident, plausible
+   * timeline for the wrong day rather than an error the traveller would
+   * notice. Range-check, then verify the constructed date round-trips.
+   */
+  if (m < 1 || m > 12 || d < 1 || d > 31) return new Date(NaN);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return new Date(NaN);
+  if (y < 1970 || y > 9999) return new Date(NaN);
+
+  const out = new Date(y, m - 1, d, hh, mm, 0, 0);
+
+  // Catches 31 February and similar: the roll-over changes the month.
+  if (
+    out.getFullYear() !== y || out.getMonth() !== m - 1 || out.getDate() !== d ||
+    out.getHours() !== hh || out.getMinutes() !== mm
+  ) {
+    return new Date(NaN);
+  }
+
+  return out;
 }
 
 function resolveBuffers(iata?: string | null) {
