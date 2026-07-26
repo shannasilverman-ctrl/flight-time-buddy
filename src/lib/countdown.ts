@@ -1,0 +1,88 @@
+/**
+ * Countdown state.
+ *
+ * The product's whole failing was that it answered once and went inert. A
+ * traveller does not need "what time should I leave" — they need "tell me when
+ * it's time to leave". Without a running clock the app is a lookup table you
+ * have to remember to consult.
+ *
+ * Pure functions here so the phases are testable without fake timers.
+ */
+
+export type CountdownPhase =
+  | 'far'      // more than 2 hours out — nothing to do yet
+  | 'soon'     // inside 2 hours — start getting ready
+  | 'imminent' // inside 15 minutes — put your shoes on
+  | 'now'      // it is time, within the grace window
+  | 'late';    // past leave-by
+
+export interface CountdownState {
+  phase: CountdownPhase;
+  /** Signed minutes until leave-by. Negative once past. */
+  minutesUntil: number;
+  /** Whole units for display. */
+  hours: number;
+  minutes: number;
+  seconds: number;
+  /** Human sentence for the phase. */
+  headline: string;
+  detail: string;
+}
+
+/** Minutes past leave-by during which we still say "go now" rather than "late". */
+const GRACE_MINUTES = 10;
+
+export function countdownFor(leaveBy: Date, now: Date): CountdownState {
+  const ms = leaveBy.getTime() - now.getTime();
+  const totalSeconds = Math.floor(Math.abs(ms) / 1000);
+  const minutesUntil = ms / 60000;
+
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  let phase: CountdownPhase;
+  let headline: string;
+  let detail: string;
+
+  if (minutesUntil <= -GRACE_MINUTES) {
+    phase = 'late';
+    headline = 'You should have left';
+    detail = 'Go now, and check your flight status on the way.';
+  } else if (minutesUntil <= 0) {
+    phase = 'now';
+    headline = 'Leave now';
+    detail = 'This is your moment. Head out.';
+  } else if (minutesUntil <= 15) {
+    phase = 'imminent';
+    headline = 'Almost time';
+    detail = 'Shoes on, bags by the door.';
+  } else if (minutesUntil <= 120) {
+    phase = 'soon';
+    headline = 'Start getting ready';
+    detail = 'Nothing urgent yet, but begin wrapping up.';
+  } else {
+    phase = 'far';
+    headline = 'Plenty of time';
+    detail = 'We will keep counting.';
+  }
+
+  return { phase, minutesUntil, hours, minutes, seconds, headline, detail };
+}
+
+/** "2h 14m" / "14m 06s" — seconds only appear once they matter. */
+export function formatCountdown(c: CountdownState): string {
+  if (c.hours > 0) return `${c.hours}h ${String(c.minutes).padStart(2, '0')}m`;
+  if (c.minutes > 0) return `${c.minutes}m ${String(c.seconds).padStart(2, '0')}s`;
+  return `${c.seconds}s`;
+}
+
+/**
+ * How often to tick.
+ *
+ * A per-second repaint an hour out is wasted battery on a phone in someone's
+ * pocket. Inside the last hour the seconds are the point.
+ */
+export function tickIntervalMs(c: CountdownState): number {
+  return c.minutesUntil > 60 ? 30_000 : 1_000;
+}

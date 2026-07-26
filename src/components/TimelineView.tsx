@@ -7,6 +7,7 @@ import {
 import { useMemo } from 'react';
 import type { StepIcon, TimelineResult } from '@/lib/engine';
 import { riskProfile, describeRisk, hasTighterOption } from '@/lib/engine/risk';
+import { Countdown } from './Countdown';
 import { formatClock, downloadIcs } from '@/lib/ics';
 import { shareTimeline, buildShareText, copyText } from '@/lib/share';
 import { cn } from '@/lib/cn';
@@ -91,8 +92,6 @@ export function TimelineView({
   const leavesOnEarlierDay =
     result.leaveBy.toDateString() !== result.departsAt.toDateString();
 
-  const isPast = result.leaveBy.getTime() < Date.now();
-
   const handleCopy = async () => {
     const ok = await copyText(buildShareText(result, flightNumber));
     setCopied(ok);
@@ -109,6 +108,10 @@ export function TimelineView({
 
   return (
     <div className="space-y-5">
+      {/* The live clock. Without this the app answers once and goes inert —
+          a lookup table you have to remember to consult. */}
+      <Countdown leaveBy={result.leaveBy} />
+
       {/* The answer */}
       <section className="card-lift animate-rise overflow-hidden">
         <div className="space-y-1 border-b border-border bg-primary-soft/60 px-5 py-4">
@@ -316,13 +319,6 @@ export function TimelineView({
           ) : null}
         </div>
       </section>
-
-      {isPast ? (
-        <div className="flex items-start gap-2.5 rounded-xl bg-accent-soft px-3.5 py-3 text-sm text-accent-foreground">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>This leave-by time has already passed. Check the date and time.</span>
-        </div>
-      ) : null}
 
       {/* Actions */}
       <div className="grid grid-cols-3 gap-2">
