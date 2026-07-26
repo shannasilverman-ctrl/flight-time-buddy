@@ -77,7 +77,7 @@ export default function App() {
     document.documentElement.classList.toggle('dark', applied === 'dark');
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', applied === 'dark' ? '#0b0f1c' : '#f7f8fc');
+      ?.setAttribute('content', applied === 'dark' ? '#0F0E17' : '#FAF6EF');
   }, [theme]);
 
   useEffect(() => {
