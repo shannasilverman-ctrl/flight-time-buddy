@@ -1,5 +1,6 @@
 import { ArrowRight } from 'lucide-react';
 import { AirportPicker } from './AirportPicker';
+import { FlightNumberInput } from './FlightNumberInput';
 import { Field, Section, Segmented, Toggle, NumberStepper } from './ui';
 import {
   BUFFER_LEVELS,
@@ -196,17 +197,33 @@ export function DetailedPlanner({
         onIata={(v) => setFlight({ originAirportIata: v })}
       />
 
-      <Section title="Flight number" description="Optional — used to label your plan.">
-        <input
-          type="text"
-          className="field uppercase"
-          placeholder="AA100"
+      <Section
+        title="Flight number"
+        description="Look it up and we'll fill in your airport — and use your airline's real deadlines."
+      >
+        <FlightNumberInput
           value={flightInfo.flightNumber}
-          onChange={(e) => setFlight({ flightNumber: e.target.value.toUpperCase() })}
+          onChange={(v) => setFlight({ flightNumber: v })}
+          onResolved={(r) => {
+            onChange({
+              ...value,
+              flightInfo: {
+                ...flightInfo,
+                flightNumber: r.flightNumber,
+                originAirportIata: r.originAirportIata,
+                destination: r.destinationIata ?? undefined,
+                airline: r.airlineName ?? undefined,
+              },
+              tripDetails: {
+                ...tripDetails,
+                isInternational: r.likelyInternational || tripDetails.isInternational,
+              },
+            });
+          }}
         />
         <Toggle
           label="International departure"
-          description="Adds customs and longer screening time."
+          description="Adds customs and longer screening time, and stricter airline cutoffs."
           checked={tripDetails.isInternational}
           onChange={(v) => setTrip({ isInternational: v })}
         />
