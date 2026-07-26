@@ -1,0 +1,153 @@
+import { describe, it, expect } from 'vitest';
+import { riskProfile, describeRisk } from './risk';
+import { estimateQuick, estimateDetailed } from './estimate';
+import { makeDefaultDetailedInput } from './defaults';
+
+const sample = (iata = 'SEA') =>
+  estimateQuick({
+    departureDate: '2026-08-14',
+    departureTime: '14:30',
+    bufferLevel: 3,
+    originAirportIata: iata,
+  });
+
+describe('riskProfile', () => {
+  it('orders the options from tight to relaxed', () => {
+    const r = riskProfile(sample());
+    expect(r.tighter.leaveBy.getTime()).toBeGreaterThan(r.recommended.leaveBy.getTime());
+    expect(r.recommended.leaveBy.getTime()).toBeGreaterThan(r.safer.leaveBy.getTime());
+  });
+
+  it('lowers risk monotonically as you leave earlier', () => {
+    const r = riskProfile(sample());
+    expect(r.tighter.risk).toBeGreaterThan(r.recommended.risk);
+    expect(r.recommended.risk).toBeGreaterThan(r.safer.risk);
+  });
+
+  it('keeps every probability inside a sane band', () => {
+    for (const iata of ['SEA', 'ATL', 'PDX', 'LAX', '']) {
+      const r = riskProfile(sample(iata));
+      for (const o of [r.tighter, r.recommended, r.safer]) {
+        expect(o.risk, `${iata}/${o.label}`).toBeGreaterThan(0);
+        expect(o.risk, `${iata}/${o.label}`).toBeLessThanOrEqual(0.5);
+      }
+    }
+  });
+
+  it('treats busy hubs as less predictable than quiet ones', () => {
+    // Same slack, more variance at a busy hub → higher residual risk.
+    const busy = riskProfile(sample('ATL'));
+    const quiet = riskProfile(sample('SLC'));
+    expect(busy.recommended.risk).toBeGreaterThan(quiet.recommended.risk);
+  });
+
+  it('distinguishes leaving later from the recommendation', () => {
+    // A model whose options all read identically tells the traveller nothing.
+    // That was the defect in the first cut of this feature.
+    for (const iata of ['SEA', 'ATL', 'SFO', 'PDX', 'SLC']) {
+      const r = riskProfile(sample(iata));
+      expect(
+        describeRisk(r.tighter.risk),
+        `${iata} tighter vs recommended`,
+      ).not.toBe(describeRisk(r.recommended.risk));
+    }
+  });
+
+  it('lets the safer option converge with the recommendation at calm airports', () => {
+    // At a quiet airport the recommended plan is already about as safe as the
+    // model can honestly claim, and leaving even earlier buys nothing real.
+    // Converging there is correct — inventing a difference would not be.
+    const calm = riskProfile(sample('PDX'));
+    expect(describeRisk(calm.recommended.risk)).toBe('about as safe as it gets');
+    expect(calm.safer.risk).toBeLessThanOrEqual(calm.recommended.risk);
+
+    // A busy hub should still show a real gap.
+    const busy = riskProfile(sample('SEA'));
+    expect(describeRisk(busy.recommended.risk)).not.toBe(describeRisk(busy.safer.risk));
+  });
+
+  it('keeps the recommended option genuinely low risk', () => {
+    // If our own recommendation reads as dangerous, the framing is broken.
+    for (const iata of ['SEA', 'ATL', 'SFO', 'PDX', 'SLC']) {
+      const r = riskProfile(sample(iata));
+      expect(r.recommended.risk, iata).toBeLessThan(0.12);
+      expect(r.safer.risk, iata).toBeLessThan(0.05);
+    }
+  });
+
+  it('credits the headroom between boarding and gate close', () => {
+    // Southwest closes its gate 10 min out, Frontier 20 — more headroom for
+    // the same plan means lower risk.
+    const base = makeDefaultDetailedInput();
+    const mk = (flightNumber: string) =>
+      riskProfile(estimateDetailed({
+        ...base,
+        flightInfo: {
+          ...base.flightInfo, flightNumber,
+          departureDate: '2026-08-14', departureTime: '14:30', originAirportIata: 'SFO',
+        },
+      })).recommended.risk;
+    expect(mk('F9100')).toBeLessThan(mk('WN100'));
+  });
+
+  it('makes the computed plan itself the recommendation', () => {
+    const plan = sample();
+    const r = riskProfile(plan);
+    expect(r.recommended.leaveBy.getTime()).toBe(plan.leaveBy.getTime());
+    // The alternatives sit either side of it, not on top of it.
+    expect(r.tighter.leaveBy.getTime()).toBeGreaterThan(plan.leaveBy.getTime());
+    expect(r.safer.leaveBy.getTime()).toBeLessThan(plan.leaveBy.getTime());
+  });
+
+  it('handles a zero-length plan without dividing by zero', () => {
+    const empty = estimateQuick({ departureDate: '', departureTime: '', bufferLevel: 3 });
+    const r = riskProfile(empty);
+    expect(Number.isFinite(r.recommended.risk)).toBe(true);
+  });
+
+  it('works on detailed plans too', () => {
+    const base = makeDefaultDetailedInput();
+    const result = estimateDetailed({
+      ...base,
+      flightInfo: {
+        ...base.flightInfo,
+        flightNumber: 'AA100',
+        departureDate: '2026-08-14',
+        departureTime: '14:30',
+        originAirportIata: 'ORD',
+      },
+      tripDetails: { ...base.tripDetails, bagType: 'checked' },
+    });
+    const r = riskProfile(result);
+    expect(r.recommended.risk).toBeGreaterThan(0);
+    expect(r.safer.risk).toBeLessThan(r.tighter.risk);
+  });
+});
+
+describe('describeRisk', () => {
+  it('never claims false precision', () => {
+    for (const p of [0.001, 0.01, 0.02, 0.05, 0.1, 0.25, 0.45]) {
+      const s = describeRisk(p);
+      expect(s).not.toMatch(/\d+\.\d/); // no decimals
+      expect(s).not.toMatch(/%/);       // no percentages
+    }
+  });
+
+  it('describes lower probabilities as rarer', () => {
+    const rank = (s: string) => Number(s.match(/1 in (\d+)/)?.[1] ?? Infinity);
+    expect(rank(describeRisk(0.005))).toBeGreaterThan(rank(describeRisk(0.05)));
+    expect(rank(describeRisk(0.05))).toBeGreaterThan(rank(describeRisk(0.2)));
+  });
+
+  it('never claims a safety it cannot support', () => {
+    // Unmodelled tail events — freeway closure, checkpoint shutdown, a
+    // document problem at the counter — dominate below the floor.
+    const absurd = riskProfile(sample());
+    const veryEarly = {
+      ...absurd.safer,
+      risk: 0,
+    };
+    expect(describeRisk(veryEarly.risk)).toBe('about as safe as it gets');
+    expect(describeRisk(0)).not.toMatch(/1 in [1-9]\d{2,}/);
+  });
+});

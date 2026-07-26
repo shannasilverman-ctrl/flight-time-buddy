@@ -51,6 +51,23 @@ function fold(line: string): string {
   return parts.join('\r\n');
 }
 
+/**
+ * One display alarm.
+ *
+ * Every VALARM needs ACTION, TRIGGER and DESCRIPTION — Outlook ignores alarms
+ * missing a TRIGGER, and some clients ignore those missing a DESCRIPTION.
+ * DURATION/REPEAT are deliberately omitted since Outlook ignores them anyway.
+ */
+function alarm(trigger: string, description: string): string[] {
+  return [
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    `TRIGGER:${trigger}`,
+    `DESCRIPTION:${esc(description)}`,
+    'END:VALARM',
+  ];
+}
+
 export interface IcsOptions {
   flightNumber?: string;
   airportName?: string;
@@ -77,30 +94,61 @@ export function buildIcs(result: TimelineResult, options: IcsOptions = {}): stri
     `${formatClock(result.departsAt)} — Departure\n\n` +
     `Planned with Flight Time Buddy.`;
 
-  const lines = [
+  const baseUid = uid ?? `ftb-${result.departsAt.getTime()}`;
+
+  /**
+   * Two events, not one.
+   *
+   * Belt and braces: iOS sometimes layers its own default alert on top of an
+   * imported VALARM, and Google Calendar silently drops alarms entirely when
+   * the file is imported into a non-default calendar. If the alarms get
+   * stripped, a visible event at the right moment still does the job.
+   */
+  const lines: (string | null)[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//Flight Time Buddy//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
+
+    // --- Event 1: leave for the airport ---
     'BEGIN:VEVENT',
-    `UID:${uid ?? `ftb-${result.departsAt.getTime()}@flighttimebuddy`}`,
+    `UID:${baseUid}-leave@flighttimebuddy`,
+    'SEQUENCE:0',
     `DTSTAMP:${utcStamp(now)}`,
     `DTSTART:${localStamp(result.leaveBy)}`,
     `DTEND:${localStamp(result.departsAt)}`,
     `SUMMARY:${esc(title)}`,
     `DESCRIPTION:${esc(description)}`,
     result.airport ? `LOCATION:${esc(result.airport.name)}` : null,
-    'BEGIN:VALARM',
-    'ACTION:DISPLAY',
-    'TRIGGER:-PT15M',
-    `DESCRIPTION:${esc('Time to head out')}`,
-    'END:VALARM',
+    // VALARMs must follow the event properties — new Outlook enforces RFC 5545
+    // strictly and rejects the whole file if they come first.
+    ...alarm('-PT2H', 'Start getting ready to leave for the airport'),
+    ...alarm('-PT15M', 'Leave for the airport in 15 minutes'),
+    ...alarm('PT0S', 'Leave for the airport now'),
     'END:VEVENT',
-    'END:VCALENDAR',
-  ].filter((l): l is string => l !== null);
 
-  return lines.map(fold).join('\r\n');
+    // --- Event 2: the flight itself ---
+    'BEGIN:VEVENT',
+    `UID:${baseUid}-departure@flighttimebuddy`,
+    'SEQUENCE:0',
+    `DTSTAMP:${utcStamp(now)}`,
+    `DTSTART:${localStamp(result.departsAt)}`,
+    `DTEND:${localStamp(new Date(result.departsAt.getTime() + 60 * 60000))}`,
+    `SUMMARY:${esc(flightNumber ? `${flightNumber} departs` : 'Flight departs')}`,
+    `DESCRIPTION:${esc(
+      `Gate closes at ${formatClock(result.gateCloseAt)}.` +
+        (result.bagDropDeadline
+          ? ` Checked bags must be accepted by ${formatClock(result.bagDropDeadline)}.`
+          : ''),
+    )}`,
+    result.airport ? `LOCATION:${esc(result.airport.name)}` : null,
+    'END:VEVENT',
+
+    'END:VCALENDAR',
+  ];
+
+  return lines.filter((l): l is string => l !== null).map(fold).join('\r\n');
 }
 
 export function formatClock(d: Date): string {

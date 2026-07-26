@@ -85,6 +85,51 @@ describe('buildIcs', () => {
     const uid = (s: string) => s.split('\r\n').find((l) => l.startsWith('UID:'));
     expect(uid(a)).toBe(uid(b));
   });
+
+  it('emits two events: leaving, and the flight itself', () => {
+    const ics = buildIcs(sample(), { now: NOW, flightNumber: 'AS1' });
+    expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+    expect(ics.match(/END:VEVENT/g)).toHaveLength(2);
+    expect(ics).toContain('SUMMARY:AS1 departs');
+    // Distinct UIDs, or clients treat the second as an update to the first.
+    const uids = ics.split('\r\n').filter((l) => l.startsWith('UID:'));
+    expect(new Set(uids).size).toBe(2);
+  });
+
+  it('attaches escalating alarms to the leave event', () => {
+    const ics = buildIcs(sample(), { now: NOW });
+    expect(ics).toContain('TRIGGER:-PT2H');
+    expect(ics).toContain('TRIGGER:-PT15M');
+    expect(ics).toContain('TRIGGER:PT0S');
+    expect(ics.match(/BEGIN:VALARM/g)).toHaveLength(3);
+  });
+
+  it('places VALARM blocks after the event properties', () => {
+    // New Outlook enforces RFC 5545 ordering strictly and rejects the entire
+    // file when an alarm precedes DTSTART/SUMMARY.
+    const lines = buildIcs(sample(), { now: NOW }).split('\r\n');
+    const firstAlarm = lines.findIndex((l) => l === 'BEGIN:VALARM');
+    const summary = lines.findIndex((l) => l.startsWith('SUMMARY:'));
+    const dtstart = lines.findIndex((l) => l.startsWith('DTSTART:'));
+    expect(firstAlarm).toBeGreaterThan(summary);
+    expect(firstAlarm).toBeGreaterThan(dtstart);
+  });
+
+  it('gives every alarm the fields clients require', () => {
+    const lines = buildIcs(sample(), { now: NOW }).split('\r\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i] !== 'BEGIN:VALARM') continue;
+      const block = lines.slice(i, lines.indexOf('END:VALARM', i) + 1);
+      expect(block.some((l) => l.startsWith('ACTION:'))).toBe(true);
+      expect(block.some((l) => l.startsWith('TRIGGER:'))).toBe(true);
+      expect(block.some((l) => l.startsWith('DESCRIPTION:'))).toBe(true);
+    }
+  });
+
+  it('carries the hard deadlines into the flight event', () => {
+    const ics = buildIcs(sample(), { now: NOW });
+    expect(ics).toMatch(/Gate closes at/);
+  });
 });
 
 describe('buildShareText', () => {

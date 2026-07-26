@@ -4,7 +4,9 @@ import {
   Baby, Accessibility, Dog, Copy, Share2, CalendarPlus, Check, MapPin,
   Bookmark, BookmarkCheck, Pencil, AlertTriangle,
 } from 'lucide-react';
+import { useMemo } from 'react';
 import type { StepIcon, TimelineResult } from '@/lib/engine';
+import { riskProfile, describeRisk } from '@/lib/engine/risk';
 import { formatClock, downloadIcs } from '@/lib/ics';
 import { shareTimeline, buildShareText, copyText } from '@/lib/share';
 import { cn } from '@/lib/cn';
@@ -48,6 +50,7 @@ export function TimelineView({
 }) {
   const [copied, setCopied] = useState(false);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
+  const risk = useMemo(() => riskProfile(result), [result]);
 
   const dateLabel = result.departsAt.toLocaleDateString('en-US', {
     weekday: 'long',
@@ -118,6 +121,45 @@ export function TimelineView({
                 {formatDuration(result.totalMinutes)}
               </span>
             </span>
+          </div>
+
+          {/* Price the risk instead of just asserting a time. Travellers
+              over-arrive because nobody tells them what the slack is worth. */}
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              If you'd rather leave
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {[risk.tighter, risk.recommended, risk.safer].map((o, i) => (
+                <div
+                  key={o.label}
+                  className={cn(
+                    'rounded-xl px-2.5 py-2 text-center',
+                    i === 1 ? 'bg-primary-soft' : 'bg-muted',
+                  )}
+                >
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    {o.label}
+                  </p>
+                  <p
+                    className={cn(
+                      'tnum text-sm font-bold',
+                      i === 1 ? 'text-primary' : 'text-foreground',
+                    )}
+                  >
+                    {formatClock(o.leaveBy)}
+                  </p>
+                  <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">
+                    {describeRisk(o.risk)} rushed
+                  </p>
+                </div>
+              ))}
+            </div>
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              Rough odds of feeling rushed, based on how much security waits and
+              traffic actually swing. Estimates, not measured miss rates — nobody
+              publishes those.
+            </p>
           </div>
 
           {/* The hard deadlines. These are the numbers that actually make
