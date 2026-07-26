@@ -129,8 +129,11 @@
   }
 
   .field {
+    /* Placeholder at full muted-foreground, not /70. At 70% opacity it
+       computed to 2.90:1 in light mode — below the 4.5:1 floor for the text
+       that tells people what to type. */
     @apply w-full rounded-xl border border-border bg-input px-3.5 text-base text-foreground
-           placeholder:text-muted-foreground/70
+           placeholder:text-muted-foreground
            focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30;
     min-height: 3rem;
   }
@@ -170,8 +173,12 @@
     min-height: 2.5rem;
   }
 
+  /* Selection was carried by a 1.15:1 background swap — effectively invisible
+     in bright sunlight, which is exactly where this app gets used. A border
+     and weight change carry it too, so it never depends on colour alone. */
   .seg-item[data-active='true'] {
-    @apply bg-surface text-foreground;
+    @apply bg-surface font-semibold text-foreground;
+    border: 1px solid hsl(var(--primary) / 0.45);
     box-shadow: var(--shadow-card);
   }
 }

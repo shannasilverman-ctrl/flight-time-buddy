@@ -80,6 +80,12 @@ export function AirportPicker({
           } else if (e.key === 'ArrowUp') {
             e.preventDefault();
             setHighlight((h) => Math.max(0, h - 1));
+          } else if (e.key === 'Home' && open) {
+            e.preventDefault();
+            setHighlight(0);
+          } else if (e.key === 'End' && open) {
+            e.preventDefault();
+            setHighlight(results.length - 1);
           } else if (e.key === 'Enter' && open && results[highlight]) {
             e.preventDefault();
             choose(results[highlight]);
@@ -91,6 +97,10 @@ export function AirportPicker({
         aria-expanded={open}
         aria-controls="airport-listbox"
         aria-autocomplete="list"
+        // Without this a screen reader announces nothing as you arrow
+        // through — the highlight was purely visual.
+        aria-activedescendant={open && results[highlight] ? `airport-opt-${results[highlight].iata}` : undefined}
+        aria-label="Departure airport"
       />
 
       {open && results.length > 0 ? (
@@ -100,7 +110,12 @@ export function AirportPicker({
           className="card-lift absolute z-30 mt-2 max-h-72 w-full overflow-auto p-1.5"
         >
           {results.map((p, i) => (
-            <li key={p.iata} role="option" aria-selected={i === highlight}>
+            <li
+              key={p.iata}
+              id={`airport-opt-${p.iata}`}
+              role="option"
+              aria-selected={i === highlight}
+            >
               <button
                 type="button"
                 onMouseEnter={() => setHighlight(i)}
@@ -131,6 +146,15 @@ export function AirportPicker({
           ))}
         </ul>
       ) : null}
+
+      {/* Announce how many matches there are; the list alone is silent. */}
+      <p className="sr-only" role="status" aria-live="polite">
+        {open && query
+          ? results.length === 0
+            ? 'No matching airports'
+            : `${results.length} airport${results.length === 1 ? '' : 's'} available`
+          : ''}
+      </p>
 
       {open && query && results.length === 0 ? (
         <div className="card-lift absolute z-30 mt-2 w-full p-4">

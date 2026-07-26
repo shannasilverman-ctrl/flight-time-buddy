@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
@@ -73,6 +73,14 @@ export interface SegmentedOption<T extends string> {
   label: string;
 }
 
+/**
+ * Segmented control with proper radiogroup semantics.
+ *
+ * Previously every option was its own tab stop — 32 of them on the detailed
+ * planner — and arrow keys did nothing, which is the first thing a screen
+ * reader user presses on a radiogroup. A roving tabindex makes the whole group
+ * one stop and arrows move between options, per the WAI-ARIA radio pattern.
+ */
 export function Segmented<T extends string>({
   value,
   onChange,
@@ -86,17 +94,57 @@ export function Segmented<T extends string>({
   label: string;
   className?: string;
 }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const selected = Math.max(0, options.findIndex((o) => o.value === value));
+
+  const move = (delta: number) => {
+    const next = (selected + delta + options.length) % options.length;
+    onChange(options[next].value);
+    refs.current[next]?.focus();
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    switch (e.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+        e.preventDefault();
+        move(1);
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        e.preventDefault();
+        move(-1);
+        break;
+      case 'Home':
+        e.preventDefault();
+        onChange(options[0].value);
+        refs.current[0]?.focus();
+        break;
+      case 'End':
+        e.preventDefault();
+        onChange(options[options.length - 1].value);
+        refs.current[options.length - 1]?.focus();
+        break;
+    }
+  };
+
   return (
     <div className={cn('seg', className)} role="radiogroup" aria-label={label}>
-      {options.map((opt) => (
+      {options.map((opt, i) => (
         <button
           key={opt.value}
+          ref={(el) => {
+            refs.current[i] = el;
+          }}
           type="button"
           role="radio"
           aria-checked={value === opt.value}
           data-active={value === opt.value}
+          // Roving tabindex: the group is a single tab stop.
+          tabIndex={i === selected ? 0 : -1}
           className="seg-item"
           onClick={() => onChange(opt.value)}
+          onKeyDown={onKeyDown}
         >
           {opt.label}
         </button>
@@ -105,6 +153,14 @@ export function Segmented<T extends string>({
   );
 }
 
+/**
+ * A switch whose whole row is the target.
+ *
+ * The visible text was bound to the button with htmlFor, which does not
+ * reliably activate a <button> across engines — so the large obvious tap area
+ * was dead and the only working target was a 24px-tall switch. The entire row
+ * is now the control, which also gives it a comfortable touch height.
+ */
 export function Toggle({
   checked,
   onChange,
@@ -118,25 +174,30 @@ export function Toggle({
 }) {
   const id = useId();
   return (
-    <div className="flex items-start justify-between gap-4 py-1.5">
-      <div className="min-w-0">
-        <label htmlFor={id} className="block text-sm font-medium text-foreground">
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-labelledby={`${id}-label`}
+      aria-describedby={description ? `${id}-desc` : undefined}
+      onClick={() => onChange(!checked)}
+      className="-mx-2 flex w-full items-start justify-between gap-4 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-muted/60"
+    >
+      <span className="min-w-0">
+        <span id={`${id}-label`} className="block text-sm font-medium text-foreground">
           {label}
-        </label>
+        </span>
         {description ? (
-          <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+          <span id={`${id}-desc`} className="mt-0.5 block text-xs text-muted-foreground">
+            {description}
+          </span>
         ) : null}
-      </div>
-      <button
-        id={id}
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        onClick={() => onChange(!checked)}
+      </span>
+      <span
+        aria-hidden="true"
         className={cn(
           'relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors',
-          checked ? 'bg-primary' : 'bg-muted',
+          checked ? 'bg-primary' : 'bg-border',
         )}
       >
         <span
@@ -146,11 +207,18 @@ export function Toggle({
           )}
           style={{ boxShadow: '0 1px 3px hsl(0 0% 0% / 0.3)' }}
         />
-      </button>
-    </div>
+      </span>
+    </button>
   );
 }
 
+/**
+ * Stepper with direct entry.
+ *
+ * Buttons alone meant 18 taps to go from a 30-minute drive to 120, and the
+ * value was inert text a screen reader never announced. The number is now a
+ * real spinbutton you can type into, and the buttons remain for quick nudges.
+ */
 export function NumberStepper({
   value,
   onChange,
@@ -169,26 +237,61 @@ export function NumberStepper({
   step?: number;
 }) {
   const clamp = (v: number) => Math.min(max, Math.max(min, v));
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const commit = (raw: string) => {
+    const n = Number(raw);
+    if (raw.trim() !== '' && Number.isFinite(n)) onChange(clamp(Math.round(n)));
+    setDraft(null);
+  };
+
   return (
     <div className="flex items-center gap-2">
       <button
         type="button"
-        className="btn-ghost h-11 w-11 shrink-0 !px-0"
+        className="btn-ghost h-12 w-12 shrink-0 !px-0"
         onClick={() => onChange(clamp(value - step))}
         disabled={value <= min}
         aria-label={`Decrease ${label}`}
       >
         <Minus className="h-4 w-4" />
       </button>
-      <div className="flex-1 text-center">
-        <span className="tnum text-lg font-semibold text-foreground">{value}</span>
-        {suffix ? (
-          <span className="ml-1 text-sm text-muted-foreground">{suffix}</span>
-        ) : null}
+
+      <div className="flex flex-1 items-baseline justify-center gap-1">
+        <input
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          role="spinbutton"
+          aria-label={label}
+          aria-valuenow={value}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuetext={suffix ? `${value} ${suffix}` : String(value)}
+          value={draft ?? String(value)}
+          onChange={(e) => setDraft(e.target.value.replace(/[^\d]/g, ''))}
+          onBlur={(e) => commit(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commit((e.target as HTMLInputElement).value);
+              (e.target as HTMLInputElement).blur();
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              onChange(clamp(value + step));
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              onChange(clamp(value - step));
+            }
+          }}
+          className="tnum w-14 rounded-lg border border-transparent bg-transparent px-1 py-1 text-center text-lg font-semibold text-foreground hover:border-border focus:border-primary focus:bg-input focus:outline-none focus:ring-2 focus:ring-ring/30"
+        />
+        {suffix ? <span className="text-sm text-muted-foreground">{suffix}</span> : null}
       </div>
+
       <button
         type="button"
-        className="btn-ghost h-11 w-11 shrink-0 !px-0"
+        className="btn-ghost h-12 w-12 shrink-0 !px-0"
         onClick={() => onChange(clamp(value + step))}
         disabled={value >= max}
         aria-label={`Increase ${label}`}

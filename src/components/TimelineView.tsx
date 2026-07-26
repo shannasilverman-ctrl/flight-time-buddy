@@ -141,9 +141,11 @@ export function TimelineView({
 
         <div className="space-y-4 px-5 py-6">
           <div>
-            <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
+            {/* A heading, so screen-reader heading navigation lands on the
+                answer instead of skipping past it to "Your plan". */}
+            <h2 className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
               Leave by
-            </p>
+            </h2>
             <p className="tnum mt-1 font-bold text-primary text-hero">
               {formatClock(result.leaveBy)}
             </p>
@@ -434,7 +436,7 @@ export function TimelineView({
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-muted-foreground">{step.description}</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground/70">
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
                     allow {formatDuration(step.duration)}
                   </p>
                 </div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plane, Bookmark, Sun, Moon, ArrowLeft } from 'lucide-react';
 import {
   estimateQuick,
@@ -64,6 +64,8 @@ export default function App() {
     };
   });
 
+  const mainRef = useRef<HTMLElement>(null);
+  const [announcement, setAnnouncement] = useState('');
   const [result, setResult] = useState<TimelineResult | null>(null);
   const [resultFlightNumber, setResultFlightNumber] = useState<string>('');
   const [trips, setTrips] = useState<SavedTrip[]>(() => loadTrips());
@@ -138,24 +140,45 @@ export default function App() {
   );
 
   // --- actions ------------------------------------------------------------
+
+  /**
+   * Move focus to the result and say what happened.
+   *
+   * Submitting previously swapped the whole view and scrolled, leaving
+   * document.activeElement on <body> — keyboard users lost their place and
+   * screen-reader users were told nothing at all.
+   */
+  const focusResult = useCallback((r: TimelineResult) => {
+    setAnnouncement(
+      Number.isNaN(r.leaveBy.getTime())
+        ? 'That date and time could not be read. Check your entry.'
+        : `Your plan is ready. Leave by ${r.leaveBy.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`,
+    );
+    window.scrollTo({ top: 0 });
+    requestAnimationFrame(() => mainRef.current?.focus());
+  }, []);
+
   const runQuick = useCallback(() => {
-    setResult(estimateQuick(quick));
+    const r = estimateQuick(quick);
+    setResult(r);
     setResultFlightNumber('');
     setSavedThis(false);
     setView('result');
+    focusResult(r);
     savePreferences({
       originAirportIata: quick.originAirportIata ?? '',
       travelMinutes: quick.travelMinutes ?? 30,
       bufferLevel: quick.bufferLevel,
     });
-    window.scrollTo({ top: 0 });
-  }, [quick]);
+  }, [quick, focusResult]);
 
   const runDetailed = useCallback(() => {
-    setResult(estimateDetailed(detailed));
+    const r = estimateDetailed(detailed);
+    setResult(r);
     setResultFlightNumber(detailed.flightInfo.flightNumber);
     setSavedThis(false);
     setView('result');
+    focusResult(r);
     savePreferences({
       originAirportIata: detailed.flightInfo.originAirportIata ?? '',
       travelMinutes: detailed.transportInfo.estimatedTravelTime,
@@ -163,8 +186,7 @@ export default function App() {
       hasGlobalEntry: detailed.travelPreferences.hasGlobalEntry,
       hasClearPass: detailed.travelPreferences.hasClearPass,
     });
-    window.scrollTo({ top: 0 });
-  }, [detailed]);
+  }, [detailed, focusResult]);
 
   const handleSave = useCallback(() => {
     if (!result) return;
@@ -286,7 +308,18 @@ export default function App() {
         </div>
       </header>
 
-      <main id="main" className="mx-auto max-w-app px-4 pb-16 pt-5">
+      {/* Announce the view change; a silent swap leaves screen-reader users
+          with no idea the answer arrived. */}
+      <p className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </p>
+
+      <main
+        id="main"
+        ref={mainRef}
+        tabIndex={-1}
+        className="mx-auto max-w-app px-4 pb-16 pt-5 focus:outline-none"
+      >
         {view === 'plan' ? (
           <div className="space-y-5">
             <div className="space-y-1.5 px-1">
