@@ -6,7 +6,8 @@
   "description": "Know exactly when to leave for the airport. Standalone, self-hostable, no account required.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && npm run prerender",
+    "prerender": "node --experimental-strip-types scripts/prerender.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
