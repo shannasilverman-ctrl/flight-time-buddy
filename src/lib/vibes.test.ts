@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { VIBES, getVibe, vibeForBufferLevel, applyVibe } from './vibes';
+import { VIBES, getVibe, vibeForBufferLevel, vibeForTravelStyle, applyVibe } from './vibes';
 import { makeDefaultDetailedInput } from './engine/defaults';
 
 describe('vibeForBufferLevel', () => {
@@ -45,5 +45,19 @@ describe('applyVibe', () => {
       expect(out.flightInfo.departureTime, v.id).toBe('14:30');
       expect(out.flightInfo.originAirportIata, v.id).toBe('SEA');
     }
+  });
+});
+
+describe('vibeForTravelStyle', () => {
+  it('round-trips every vibe through its travel style', () => {
+    // A reopened detailed trip is matched on style; the highlighted card must
+    // agree with the plan on screen.
+    for (const v of VIBES) {
+      expect(getVibe(vibeForTravelStyle(v.travelStyle)).travelStyle).toBe(v.travelStyle);
+    }
+  });
+
+  it('falls back to standard for an unknown style', () => {
+    expect(vibeForTravelStyle('nonsense' as never)).toBe('standard');
   });
 });

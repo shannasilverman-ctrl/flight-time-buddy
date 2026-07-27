@@ -21,7 +21,13 @@ import {
 } from '@/lib/storage';
 import { Segmented } from '@/components/ui';
 import { QuickPlanner, DetailedPlanner, type Mode } from '@/components/Planner';
-import { applyVibe, getVibe, vibeForBufferLevel, type VibeId } from '@/lib/vibes';
+import {
+  applyVibe,
+  getVibe,
+  vibeForBufferLevel,
+  vibeForTravelStyle,
+  type VibeId,
+} from '@/lib/vibes';
 import { consumeShare, clearShareUrl } from '@/lib/shareTarget';
 import { TimelineView } from '@/components/TimelineView';
 import { SavedTrips } from '@/components/SavedTrips';
@@ -276,15 +282,40 @@ export default function App() {
 
   const openTrip = useCallback((trip: SavedTrip) => {
     if (trip.mode === 'quick') {
-      const input = trip.input as QuickInput;
+      /*
+       * Merged over the current shape, not assigned wholesale.
+       *
+       * A trip saved by an older build predates whatever fields were added
+       * since — transportMethod, the bag counts — and assigning it directly
+       * would hand the engine an object missing keys it expects. Optional
+       * fields degrade quietly; a missing nested object does not.
+       */
+      const input: QuickInput = { ...quick, ...(trip.input as QuickInput) };
       setQuick(input);
       setMode('quick');
+      setVibe(vibeForBufferLevel(input.bufferLevel));
       setResult(estimateQuick(input));
       setResultFlightNumber('');
     } else {
-      const input = trip.input as DetailedInput;
+      const saved = trip.input as DetailedInput;
+      const input: DetailedInput = {
+        ...detailed,
+        ...saved,
+        flightInfo: { ...detailed.flightInfo, ...saved.flightInfo },
+        travelPreferences: { ...detailed.travelPreferences, ...saved.travelPreferences },
+        transportInfo: { ...detailed.transportInfo, ...saved.transportInfo },
+        tripDetails: {
+          ...detailed.tripDetails,
+          ...saved.tripDetails,
+          accessibilityNeeds: {
+            ...detailed.tripDetails.accessibilityNeeds,
+            ...saved.tripDetails?.accessibilityNeeds,
+          },
+        },
+      };
       setDetailed(input);
       setMode('detailed');
+      setVibe(vibeForTravelStyle(input.tripDetails.travelStyle));
       setResult(estimateDetailed(input));
       setResultFlightNumber(input.flightInfo.flightNumber);
     }
@@ -292,7 +323,7 @@ export default function App() {
     setSavedThis(true);
     setView('result');
     window.scrollTo({ top: 0 });
-  }, []);
+  }, [quick, detailed]);
 
   const handleDelete = useCallback((id: string) => {
     deleteTrip(id);

@@ -155,3 +155,15 @@ export function applyVibe(input: DetailedInput, id: VibeId): DetailedInput {
 export function vibeForBufferLevel(level: number): VibeId {
   return (VIBES.find((v) => v.bufferLevel === level) ?? VIBES[1]).id;
 }
+
+/**
+ * Best vibe for a stored travel style.
+ *
+ * Detailed mode does not carry a buffer level, so a reopened trip has to be
+ * matched on the style the vibe set. Lossy in the same harmless way as
+ * vibeForBufferLevel — several vibes share "conservative" — because all this
+ * has to do is highlight a card that agrees with the plan on screen.
+ */
+export function vibeForTravelStyle(style: TravelStyle): VibeId {
+  return (VIBES.find((v) => v.travelStyle === style) ?? VIBES[1]).id;
+}
