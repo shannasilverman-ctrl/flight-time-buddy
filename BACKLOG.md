@@ -9,6 +9,34 @@ was measured, not estimated.
 
 ---
 
+## P0 — from the user's 26 Jul phone review (ranked)
+
+- [x] Transport mode must change the plan (time + variance). Shipped.
+- [ ] **Bags as counts, not a category.** N personal + N carry-on + N checked,
+      because two checked bags is not one checked bag at the counter. Today
+      it's a single enum plus a bag count that only applies to "checked".
+- [ ] **PWA Share Target** — register in manifest so Gmail's Share sheet can
+      send a confirmation email straight into the parser. This is the honest
+      answer to "why aren't you connecting to Gmail": the gmail.readonly scope
+      is RESTRICTED and needs a Google CASA security assessment, which is
+      months and real money for a static no-backend app. Share Target gets the
+      one-tap experience with no OAuth, no mailbox access, no verification.
+- [ ] **Kids breakdown** — stroller (gate-check time), car seat, lap infant vs
+      own seat. Currently one toggle plus ages.
+- [ ] **Security deep-dive** — PreCheck is modelled, but peak hour is the
+      bigger term and we already know it from the departure time: TSA standard
+      averages 19.4 min, 24.7 at the 20 busiest airports, 28.3 at 05-07 and
+      16-18. PreCheck 4.2 / 5.8 / 6.1. Derive it; never ask for it.
+      https://flightqueue.com/blog/is-tsa-precheck-worth-it
+- [ ] **Quick-mode "Getting there" messaging** — the bare "30 min to the
+      airport" stepper carries no framing about what it should include.
+
+### Principle for all of the above
+Never ask for what can be derived. Peak hour, day of week, airport busyness,
+airline cutoffs and international status all come from the flight itself.
+Ask only for what genuinely lives in the traveller's head.
+
+
 ## How to work this list
 
 1. Take the highest-ranked **unchecked** item.
