@@ -9,47 +9,17 @@ was measured, not estimated.
 
 ---
 
-## Unmerged branch: `overnight/merge-planner-modes` — now stale, needs a decision
+## Resolved: `overnight/merge-planner-modes` (PR #1) — superseded, closed
 
-Implements the first P1 item below ("Delete the Quick/Detailed toggle") —
-merges QuickPlanner + DetailedPlanner + the mode toggle into one Planner over
-DetailedInput, with the four always-relevant questions (when, where, vibe,
-transport) always visible and everything else (bags, security, kids,
-accessibility) behind a collapsed "More details" disclosure. It passed
-`npx tsc --noEmit`, `npm test` (216/216), and `npm run build` **at the time it
-was written**, one commit off `49215f3`.
-
-**Update from a later review pass (this run, 27 Jul):** `main` has since
-gained 18 commits touching the exact same surface — most importantly
-`87850ee` ("Fold the situational sections away until they apply", the
-`Disclosure.tsx` component) and `62ca28f` ("Vibes set cushion only"), plus
-`TravelTimeEstimate.tsx`, the share/receipt/risk rewrites, and the
-prerendered-airport-pages work. A trial merge (`git merge origin/main`
-against the branch tip, done in a scratch worktree, not pushed) auto-resolves
-`App.tsx` and `TimelineView.tsx` cleanly but produces **7 conflict hunks in
-`Planner.tsx`**, one spanning ~130 lines where the branch's toggle-deletion
-restructuring collides directly with `87850ee`'s disclosure-folding
-restructuring — two independent answers to "how do we show/hide form
-sections" that now have to be reconciled by hand.
-
-That reconciliation is a judgment call about UI structure, not a mechanical
-rebase, and this run has no browser to check the result either — resolving
-it blind would be strictly riskier than the original unmerged branch, not
-less. Left undone on purpose. Whoever picks this up next (human, or a future
-session with visual-verification ability) has two real options, not one:
-(a) rebase the branch by hand, resolving `Planner.tsx` against current
-`main`, or (b) treat the branch as superseded and re-implement the
-toggle-deletion directly against current `main`, which already has the
-disclosure pattern the branch was trying to introduce. Given how much has
-changed underneath it, (b) may now be less work than (a) — but that's a call
-for whoever has eyes on the actual rendered form, not something to decide
-unilaterally here. The original branch and its commit message (with the full
-original rationale) are untouched at `overnight/merge-planner-modes`.
-
-Leaves the *second* P1 item ("move the nine form sections behind post-result
-chips") unchecked and undone — that's a distinct, larger follow-on (chips +
-a live-updating sheet AFTER the result) and shouldn't be started until the
-above is resolved one way or the other.
+That branch drafted the first P1 item below (delete the Quick/Detailed
+toggle) but went stale when `main` landed `87850ee` (`Disclosure.tsx`),
+producing a 7-hunk conflict in `Planner.tsx` that no session in this
+environment could resolve blind (no browser). `3657f3c` ("One flow: delete
+the Quick/Detailed toggle, answer first, assumptions after") took option (b)
+from that note — re-implemented the toggle deletion directly against current
+`main`, with real gates (235 tests, typecheck, flow-check, terminal-state
+checks) run against the built artifact rather than a trial merge. PR #1 is
+closed as superseded; the branch is left in place, unmerged, for reference.
 
 ---
 
@@ -144,13 +114,12 @@ say so plainly in the commit message rather than asserting success.
 
 ## P1 — Flow
 
-- [ ] **Delete the Quick/Detailed toggle.** Measured: both modes return
-      **byte-identical answers** for the same facts, with and without checked
-      bags. The toggle is not a feature — it asks the user to predict how much
-      precision they need before they have seen anything. `switchMode` in
-      `App.tsx` already carries fields across with a comment admitting the two
-      modes "model different depth, not different trips."
-      Replace with: four questions → answer → refine in place.
+- [x] **Delete the Quick/Detailed toggle.** Shipped in `3657f3c` ("One flow:
+      delete the Quick/Detailed toggle, answer first, assumptions after").
+      One form; the core questions plus folded situational panels that open
+      only when they apply. Legacy Quick trips still compute with
+      `estimateQuick`, unchanged to the minute — converting their buffer
+      level onto a travel style would have risked moving a leave-by later.
 
 - [ ] **Move the nine form sections behind post-result chips.** The detailed
       form is 3,178px — 3.9 screens. Show an answer from smart defaults, then a
