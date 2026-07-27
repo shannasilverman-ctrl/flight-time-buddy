@@ -23,11 +23,13 @@ was measured, not estimated.
       one-tap experience with no OAuth, no mailbox access, no verification.
 - [x] **Kids breakdown** — stroller (gate-check time), car seat, lap infant vs
       own seat. Currently one toggle plus ages.
-- [ ] **Security deep-dive** — PreCheck is modelled, but peak hour is the
+- [x] **Security deep-dive** — PreCheck is modelled, but peak hour is the
       bigger term and we already know it from the departure time: TSA standard
       averages 19.4 min, 24.7 at the 20 busiest airports, 28.3 at 05-07 and
       16-18. PreCheck 4.2 / 5.8 / 6.1. Derive it; never ask for it.
       https://flightqueue.com/blog/is-tsa-precheck-worth-it
+      Shipped in `peak.ts`/`estimate.ts`, wired into both Quick and Detailed
+      modes, oracle updated with a peak-window parity sweep.
 - [ ] **Quick-mode "Getting there" messaging** — the bare "30 min to the
       airport" stepper carries no framing about what it should include.
 
