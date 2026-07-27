@@ -51,3 +51,6 @@
 # be served from one itself.
 /recover.js
   Cache-Control: public, max-age=0, must-revalidate
+
+/theme.js
+  Cache-Control: public, max-age=0, must-revalidate

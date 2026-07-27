@@ -121,7 +121,11 @@ say so plainly in the commit message rather than asserting success.
       `estimateQuick`, unchanged to the minute — converting their buffer
       level onto a travel style would have risked moving a leave-by later.
 
-- [ ] **Move the nine form sections behind post-result chips.** The detailed
+- [x] **Move the nine form sections behind post-result chips.** SHIPPED in its
+      honest first form: situational sections are auto-opening folded panels,
+      and the result screen carries a tappable assumptions row ("carry-on only
+      · 30 min drive · your own car") returning to the form. The fuller
+      live-updating sheet remains future work, stated in HARNESS-CHECKLIST. The detailed
       form is 3,178px — 3.9 screens. Show an answer from smart defaults, then a
       single tappable assumptions row ("checked bag · 30 min drive · no
       parking"). Tapping opens one sheet that live-updates the number above it.

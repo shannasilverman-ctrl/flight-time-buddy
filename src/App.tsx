@@ -433,7 +433,7 @@ export default function App() {
       >
         {view === 'plan' ? (
           <div className="space-y-4">
-            <div className="space-y-1.5 px-1">
+            <div className="space-y-1.5">
               <h2 className="text-2xl font-bold tracking-tight text-foreground">
                 When should I leave?
               </h2>

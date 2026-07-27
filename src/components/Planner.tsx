@@ -94,7 +94,6 @@ function WhenWhere({
             className="field tnum w-full min-w-0"
             value={time}
             onChange={(e) => onTime(e.target.value)}
-            aria-label="Scheduled departure time"
           />
         </Field>
       </div>

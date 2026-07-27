@@ -129,7 +129,23 @@ export function Segmented<T extends string>({
   };
 
   return (
-    <div className={cn('seg', className)} role="radiogroup" aria-label={label}>
+    <div
+      className={cn(
+        /*
+          Four options in a flex-wrap row of min-width chips broke 3+1 at phone
+          widths, and flex-1 let the orphan absorb the entire second row —
+          measured 100/100/100/316px. An even-count group is a 2-column grid
+          instead (2x2, every chip equal); odd counts keep the flex row, which
+          fits three across at every width the app supports.
+        */
+        options.length > 3 && options.length % 2 === 0
+          ? 'grid w-full grid-cols-2 gap-2'
+          : 'seg',
+        className,
+      )}
+      role="radiogroup"
+      aria-label={label}
+    >
       {options.map((opt, i) => (
         <button
           key={opt.value}
