@@ -108,11 +108,24 @@ describe('hostile and contradictory inputs', () => {
   it('ignores kid settings when not travelling with kids', () => {
     const a = estimateDetailed(mk({ tripDetails: { travelingWithKids: false, numberOfKids: 0 } as never }));
     const b = estimateDetailed(mk({
-      tripDetails: { travelingWithKids: false, numberOfKids: 3, kidsAges: 'infant', hasStroller: true } as never,
+      tripDetails: {
+        travelingWithKids: false, numberOfKids: 3, kidsAges: 'infant', hasStroller: true,
+        lapInfant: true,
+      } as never,
     }));
     // Stroller is independent of travellingWithKids, so only compare the kid legs.
+    // lapInfant lives inside the kids-prep block and needs travelingWithKids +
+    // numberOfKids > 0 to do anything, same as kidsAges.
     expect(a.steps.some((s) => s.id === 'kids_prep')).toBe(false);
     expect(b.steps.some((s) => s.id === 'kids_prep')).toBe(false);
+  });
+
+  it('car seat adds security time independent of travelling with kids', () => {
+    const a = estimateDetailed(mk({ tripDetails: { hasCarSeat: false } as never }));
+    const b = estimateDetailed(mk({
+      tripDetails: { travelingWithKids: false, numberOfKids: 0, hasCarSeat: true } as never,
+    }));
+    expect(b.leaveBy.getTime()).toBeLessThan(a.leaveBy.getTime());
   });
 
   it('survives absurd travel times without producing nonsense', () => {

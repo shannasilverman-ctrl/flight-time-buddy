@@ -471,6 +471,18 @@ export function DetailedPlanner({
               checked={tripDetails.hasStroller}
               onChange={(v) => setTrip({ hasStroller: v })}
             />
+            <Toggle
+              label="Bringing a car seat"
+              checked={tripDetails.hasCarSeat ?? false}
+              onChange={(v) => setTrip({ hasCarSeat: v })}
+            />
+            {tripDetails.kidsAges === 'infant' || tripDetails.kidsAges === 'mixed' ? (
+              <Toggle
+                label="Infant flies on a lap, not their own seat"
+                checked={tripDetails.lapInfant ?? false}
+                onChange={(v) => setTrip({ lapInfant: v })}
+              />
+            ) : null}
           </>
         ) : null}
       </Section>

@@ -37,6 +37,8 @@ export const DEFAULT_TRIP_DETAILS: TripDetails = {
   numberOfKids: 0,
   kidsAges: 'child',
   hasStroller: false,
+  hasCarSeat: false,
+  lapInfant: false,
   accessibilityNeeds: DEFAULT_ACCESSIBILITY,
   travelStyle: 'balanced',
 };

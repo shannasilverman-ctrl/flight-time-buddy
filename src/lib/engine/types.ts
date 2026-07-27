@@ -94,6 +94,18 @@ export interface TripDetails {
   numberOfKids: number;
   kidsAges: KidsAges;
   hasStroller: boolean;
+  /**
+   * A car seat is bulky enough that it can't go through the X-ray folded
+   * like a stroller — hand inspection, same lane. Optional so trips saved
+   * before this existed still load.
+   */
+  hasCarSeat?: boolean;
+  /**
+   * True if an infant flies on an adult's lap rather than in their own seat.
+   * The gate agent has to verify age and issue a lap-child boarding slip,
+   * which own-seat infants skip. Optional for the same reason as above.
+   */
+  lapInfant?: boolean;
   accessibilityNeeds: AccessibilityNeeds;
   travelStyle: TravelStyle;
 }

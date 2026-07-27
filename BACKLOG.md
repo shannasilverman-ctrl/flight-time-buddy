@@ -21,7 +21,7 @@ was measured, not estimated.
       is RESTRICTED and needs a Google CASA security assessment, which is
       months and real money for a static no-backend app. Share Target gets the
       one-tap experience with no OAuth, no mailbox access, no verification.
-- [ ] **Kids breakdown** — stroller (gate-check time), car seat, lap infant vs
+- [x] **Kids breakdown** — stroller (gate-check time), car seat, lap infant vs
       own seat. Currently one toggle plus ages.
 - [ ] **Security deep-dive** — PreCheck is modelled, but peak hour is the
       bigger term and we already know it from the departure time: TSA standard

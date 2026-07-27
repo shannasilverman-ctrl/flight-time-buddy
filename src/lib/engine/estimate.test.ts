@@ -43,6 +43,20 @@
  *
  *   https://www.uber.com/blog/uber-reveals-2024-airport-of-the-year-award-winners
  *   https://www.cbsnews.com/amp/sanfrancisco/news/pickup-problems-persist-for-sfo-passengers-using-uber-and-lyft
+ *
+ * ## Deliberate change: car seat and lap infant, split out of the kids toggle
+ *
+ * "Travelling with kids" plus an ages enum could not distinguish a car seat
+ * (bulky, hand-inspected like a stroller) from a lap infant (no boarding pass
+ * of their own, needs an age check at the gate) — both got folded into one
+ * flat per-kid constant regardless of what was actually being carried.
+ *
+ * No fare-desk or TSA page publishes minutes-per-car-seat or
+ * minutes-per-lap-infant-verification, so — same as the pre-existing,
+ * likewise uncited hasStroller=+10 line right above these — the added
+ * constants (car seat +8 sec, lap infant +5 kids-prep) are reasoned
+ * estimates sized relative to that stroller figure, not measured. Flagging
+ * that explicitly per the guardrail rather than dressing them up as sourced.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -108,7 +122,9 @@ function referenceDetailed(state: DetailedInput) {
 
   let kids = 0;
   if (tripDetails.travelingWithKids && tripDetails.numberOfKids > 0) {
-    kids = mul(tripDetails.kidsAges === 'infant' || tripDetails.kidsAges === 'toddler' ? 15 : 10);
+    let kidsRaw = tripDetails.kidsAges === 'infant' || tripDetails.kidsAges === 'toddler' ? 15 : 10;
+    if (tripDetails.lapInfant) kidsRaw += 5;
+    kids = mul(kidsRaw);
   }
 
   const chair = tripDetails.accessibilityNeeds.wheelchairAssistance === 'airport_wheelchair' ? mul(20) : 0;
@@ -139,6 +155,7 @@ function referenceDetailed(state: DetailedInput) {
     sec += (tripDetails.numberOfKids - 1) * 5;
   }
   if (tripDetails.hasStroller) sec += 10;
+  if (tripDetails.hasCarSeat) sec += 8;
   if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'own_wheelchair') sec += 10;
   else if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'airport_wheelchair') sec += 5;
   if (tripDetails.accessibilityNeeds.serviceAnimal) sec += 10;
@@ -201,6 +218,7 @@ function baseDetailed(o: Partial<DetailedInput> = {}): DetailedInput {
       bagType: 'carry_on_only', numberOfBags: 1, hasOversizedBags: false,
       isInternational: false, airportFamiliarity: 'occasional',
       travelingWithKids: false, numberOfKids: 0, kidsAges: 'child', hasStroller: false,
+      hasCarSeat: false, lapInfant: false,
       accessibilityNeeds: { ...DEFAULT_ACCESSIBILITY }, travelStyle: 'balanced',
       ...(o.tripDetails ?? {}),
     },
@@ -386,9 +404,13 @@ describe('estimateDetailed — parity with the reference model', () => {
     for (const kidsAges of ['infant','toddler','child','mixed'] as KidsAges[]) {
       for (const numberOfKids of [1, 2, 3]) {
         for (const hasStroller of [false, true]) {
-          assertParity(baseDetailed({ tripDetails: {
-            travelingWithKids: true, kidsAges, numberOfKids, hasStroller,
-          } as never }), `${kidsAges}/${numberOfKids}/stroller=${hasStroller}`);
+          for (const hasCarSeat of [false, true]) {
+            for (const lapInfant of [false, true]) {
+              assertParity(baseDetailed({ tripDetails: {
+                travelingWithKids: true, kidsAges, numberOfKids, hasStroller, hasCarSeat, lapInfant,
+              } as never }), `${kidsAges}/${numberOfKids}/stroller=${hasStroller}/carSeat=${hasCarSeat}/lap=${lapInfant}`);
+            }
+          }
         }
       }
     }
@@ -471,7 +493,7 @@ describe('estimateDetailed — parity with the reference model', () => {
       tripDetails: {
         bagType: 'checked', numberOfBags: 4, hasOversizedBags: true, isInternational: true,
         airportFamiliarity: 'first_time', travelingWithKids: true, numberOfKids: 3,
-        kidsAges: 'toddler', hasStroller: true,
+        kidsAges: 'toddler', hasStroller: true, hasCarSeat: true, lapInfant: true,
         accessibilityNeeds: {
           enabled: true, wheelchairAssistance: 'airport_wheelchair',
           mobilityPace: 'requires_extra_time', priorityBoarding: true, serviceAnimal: true,

@@ -362,6 +362,13 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
   let kidsBuffer = 0;
   if (tripDetails.travelingWithKids && tripDetails.numberOfKids > 0) {
     kidsBuffer = tripDetails.kidsAges === 'infant' || tripDetails.kidsAges === 'toddler' ? 15 : 10;
+    /**
+     * A lap infant has no boarding pass of their own — the gate agent has to
+     * verify age (birth certificate or passport) and issue a lap-child slip
+     * before boarding, on top of the usual settling-in time. An infant with
+     * their own seat skips that step.
+     */
+    if (tripDetails.lapInfant) kidsBuffer += 5;
     kidsBuffer = applyMultiplier(kidsBuffer);
   }
 
@@ -408,6 +415,13 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
     securityTime += (tripDetails.numberOfKids - 1) * 5;
   }
   if (tripDetails.hasStroller) securityTime += 10;
+  /**
+   * A car seat is a rigid item too large for the belt in one piece, so it
+   * goes through the same fold-and-hand-inspect lane as a stroller — a beat
+   * faster because there is nothing to unfold. Independent of stroller/kids
+   * flags, same as hasStroller above: it can be carried by itself.
+   */
+  if (tripDetails.hasCarSeat) securityTime += 8;
   if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'own_wheelchair') securityTime += 10;
   else if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'airport_wheelchair') securityTime += 5;
   if (tripDetails.accessibilityNeeds.serviceAnimal) securityTime += 10;
