@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
@@ -5,13 +6,26 @@ import path from 'node:path';
 /*
  * A per-build identifier, stamped onto <html data-build>.
  *
- * Two jobs. It says which build a page is actually running, which mattered the
- * day production served a blank app and the only way to tell what was live was
- * to diff bundle hashes by hand. And because it changes the bundle's contents,
- * every deploy gets a genuinely new content hash — so a cache entry poisoned
- * against an old asset URL can never keep serving it.
+ * Derived from the COMMIT, not the clock. A timestamp seemed fine and was not:
+ * it made Cloudflare's build of a commit differ from a local build of the same
+ * commit, so "does prod serve what I just built?" — checked by comparing bundle
+ * hashes all night — could never be answered again. Same commit now means same
+ * bytes and the same hash everywhere.
+ *
+ * It still does the job it was added for. Because the id is referenced at
+ * runtime it survives tree-shaking, so a real change always produces a new
+ * content hash, and a cache entry poisoned against an old asset URL cannot
+ * outlive the deploy that replaces it.
  */
-const BUILD_ID = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
+const BUILD_ID =
+  process.env.CF_PAGES_COMMIT_SHA?.slice(0, 8) ??
+  (() => {
+    try {
+      return execSync('git rev-parse --short=8 HEAD').toString().trim();
+    } catch {
+      return 'dev';
+    }
+  })();
 
 export default defineConfig({
   define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
