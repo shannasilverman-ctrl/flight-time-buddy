@@ -325,10 +325,11 @@ export default function App() {
         id="main"
         ref={mainRef}
         tabIndex={-1}
-        className="mx-auto max-w-app px-4 pb-16 pt-5 focus:outline-none"
+        className="mx-auto max-w-app px-4 pt-4 focus:outline-none"
+        style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}
       >
         {view === 'plan' ? (
-          <div className="space-y-5">
+          <div className="space-y-4">
             <div className="space-y-1.5 px-1">
               <h2 className="text-2xl font-bold tracking-tight text-foreground">
                 When should I leave?
@@ -392,7 +393,10 @@ export default function App() {
         ) : null}
       </main>
 
-      <footer className="mx-auto max-w-app px-4 pb-8 text-center">
+      <footer
+        className="mx-auto max-w-app px-4 text-center"
+        style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
+      >
         {/* Precise, because the flight lookup does make one outbound call.
             "No data leaves this device" was simply false once that shipped. */}
         <p className="text-xs text-muted-foreground">

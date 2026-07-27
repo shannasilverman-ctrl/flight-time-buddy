@@ -52,14 +52,32 @@ function WhenWhere({
           />
         </Field>
         <Field label="Departs" htmlFor="ftb-time">
-          <input
-            id="ftb-time"
-            type="time"
-            className="field tnum"
-            value={time}
-            onChange={(e) => onTime(e.target.value)}
-            aria-label="Scheduled departure time"
-          />
+          {/*
+            iOS Safari renders an EMPTY <input type="time"> as a completely
+            blank box — no "--:--" placeholder like desktop Chrome shows. On a
+            phone it therefore looks like a dead, broken field, which is
+            exactly what it was reported as. The overlay gives the empty state
+            a visible affordance; it is pointer-events-none so the real input
+            still receives every tap.
+          */}
+          <div className="relative">
+            <input
+              id="ftb-time"
+              type="time"
+              className="field tnum w-full"
+              value={time}
+              onChange={(e) => onTime(e.target.value)}
+              aria-label="Scheduled departure time"
+            />
+            {!time ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base text-muted-foreground"
+              >
+                Set time
+              </span>
+            ) : null}
+          </div>
         </Field>
       </div>
       <Field label="Departure airport" hint="Times are tuned per airport.">
