@@ -10,9 +10,26 @@
   # permitted outbound host is the flight-route lookup.
   Content-Security-Policy: default-src 'self'; connect-src 'self' https://api.adsbdb.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
-# Build assets are content-hashed, so they can be cached forever.
+# Build assets are content-hashed, so the BROWSER can hold them for a long
+# time. The shared edge cache cannot be trusted with the same licence.
+#
+# "immutable, max-age=31536000" is the correct directive for a hashed asset and
+# was the reason a momentary glitch became a permanent outage. Right after a
+# deploy, a request for an asset that has not reached the edge yet is answered
+# by the SPA fallback with index.html at status 200 — and this header then told
+# Cloudflare to keep that HTML, under a JavaScript URL, for a year. Because the
+# response varies on accept-encoding only the brotli variant was poisoned, so
+# curl looked healthy while every real browser got text/html for a module
+# script and the app never booted.
+#
+# A _redirects rule returning 404 for /assets/* would be the better fix and
+# Cloudflare Pages does not honour it — verified: a novel missing asset still
+# returns 200 text/html on a cache MISS.
+#
+# s-maxage caps only the SHARED cache, so a poisoned edge entry now expires in a
+# minute instead of a year, while browsers still cache correct assets for a day.
 /assets/*
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=86400, s-maxage=60
 
 # The shell and the worker must always be revalidated, or users get stuck
 # on an old build after a deploy.
