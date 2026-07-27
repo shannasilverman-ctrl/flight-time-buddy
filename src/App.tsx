@@ -32,6 +32,7 @@ import {
 } from '@/lib/vibes';
 import { consumeShare, clearShareUrl } from '@/lib/shareTarget';
 import { urgencyFor, urgencyCopy } from '@/lib/engine/urgency';
+import { displayLeaveBy } from '@/lib/engine/risk';
 import { TimelineView } from '@/components/TimelineView';
 import { SavedTrips } from '@/components/SavedTrips';
 import { cn } from '@/lib/cn';
@@ -249,7 +250,11 @@ export default function App() {
         ? 'That date and time could not be read. Check your entry.'
         : closed
           ? `${closed.title}. ${closed.detail}`
-          : `Your plan is ready. Leave by ${r.leaveBy.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`,
+          : /* The announced time must be the DISPLAYED one. Announcing the
+               unrounded value told screen-reader users a leave-by up to four
+               minutes later than the screen showed — the group least able to
+               cross-check it against the visible number. */
+            `Your plan is ready. Leave by ${displayLeaveBy(r).at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`,
     );
     window.scrollTo({ top: 0 });
     requestAnimationFrame(() => mainRef.current?.focus());

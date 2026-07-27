@@ -10,6 +10,15 @@ export interface AirportProfile {
   iata: string;
   name: string;
   city: string;
+  /**
+   * ISO country code.
+   *
+   * Added because the engine was granting TSA PreCheck and CLEAR credits — 15
+   * minutes each — at airports where those programmes do not exist. A traveller
+   * departing Heathrow who ticked both left up to half an hour late. Nothing
+   * could branch on location because nothing recorded it.
+   */
+  country?: string;
   /** Typical TSA security wait at standard lane during average travel times (minutes). */
   securityBufferMin: number;
   /** Time from security exit to a typical gate (minutes). */
@@ -24,41 +33,41 @@ export interface AirportProfile {
 // Curated baseline. Numbers reflect rough averages from TSA + airport guidance.
 // Conservative-leaning so we never make travellers miss flights.
 export const AIRPORT_PROFILES: AirportProfile[] = [
-  { iata: 'ATL', name: 'Hartsfield–Jackson Atlanta', city: 'Atlanta', securityBufferMin: 35, walkToGateMin: 20, intlExtraMin: 25, busy: true, notes: 'Plane train between concourses' },
-  { iata: 'LAX', name: 'Los Angeles Intl', city: 'Los Angeles', securityBufferMin: 40, walkToGateMin: 20, intlExtraMin: 30, busy: true, notes: 'Heavy traffic around horseshoe' },
-  { iata: 'ORD', name: "O'Hare Intl", city: 'Chicago', securityBufferMin: 35, walkToGateMin: 20, intlExtraMin: 25, busy: true },
-  { iata: 'DFW', name: 'Dallas/Fort Worth Intl', city: 'Dallas', securityBufferMin: 30, walkToGateMin: 20, intlExtraMin: 25, busy: true, notes: 'Skylink between terminals' },
-  { iata: 'DEN', name: 'Denver Intl', city: 'Denver', securityBufferMin: 30, walkToGateMin: 20, intlExtraMin: 25, busy: true, notes: 'Train to A/B/C concourses' },
-  { iata: 'JFK', name: 'John F. Kennedy Intl', city: 'New York', securityBufferMin: 40, walkToGateMin: 15, intlExtraMin: 30, busy: true },
-  { iata: 'LGA', name: 'LaGuardia', city: 'New York', securityBufferMin: 30, walkToGateMin: 12, intlExtraMin: 20 },
-  { iata: 'EWR', name: 'Newark Liberty Intl', city: 'Newark', securityBufferMin: 35, walkToGateMin: 15, intlExtraMin: 25, busy: true },
-  { iata: 'SFO', name: 'San Francisco Intl', city: 'San Francisco', securityBufferMin: 30, walkToGateMin: 15, intlExtraMin: 25 },
-  { iata: 'SEA', name: 'Seattle–Tacoma Intl', city: 'Seattle', securityBufferMin: 35, walkToGateMin: 15, intlExtraMin: 25, busy: true, notes: 'Known for long TSA lines' },
-  { iata: 'MIA', name: 'Miami Intl', city: 'Miami', securityBufferMin: 35, walkToGateMin: 20, intlExtraMin: 30, busy: true },
-  { iata: 'BOS', name: 'Boston Logan Intl', city: 'Boston', securityBufferMin: 30, walkToGateMin: 15, intlExtraMin: 25 },
-  { iata: 'PHX', name: 'Phoenix Sky Harbor', city: 'Phoenix', securityBufferMin: 25, walkToGateMin: 15, intlExtraMin: 20 },
-  { iata: 'IAH', name: 'Houston George Bush Intl', city: 'Houston', securityBufferMin: 30, walkToGateMin: 20, intlExtraMin: 25, busy: true },
-  { iata: 'MCO', name: 'Orlando Intl', city: 'Orlando', securityBufferMin: 35, walkToGateMin: 15, intlExtraMin: 25, busy: true, notes: 'Tram to airside terminals' },
-  { iata: 'LAS', name: 'Harry Reid Intl', city: 'Las Vegas', securityBufferMin: 30, walkToGateMin: 15, intlExtraMin: 25 },
-  { iata: 'MSP', name: 'Minneapolis–Saint Paul Intl', city: 'Minneapolis', securityBufferMin: 25, walkToGateMin: 15, intlExtraMin: 20 },
-  { iata: 'DTW', name: 'Detroit Metropolitan', city: 'Detroit', securityBufferMin: 25, walkToGateMin: 15, intlExtraMin: 20 },
-  { iata: 'PHL', name: 'Philadelphia Intl', city: 'Philadelphia', securityBufferMin: 30, walkToGateMin: 12, intlExtraMin: 25 },
-  { iata: 'BWI', name: 'Baltimore/Washington Intl', city: 'Baltimore', securityBufferMin: 25, walkToGateMin: 12, intlExtraMin: 20 },
-  { iata: 'DCA', name: 'Ronald Reagan Washington National', city: 'Washington', securityBufferMin: 25, walkToGateMin: 10, intlExtraMin: 20 },
-  { iata: 'IAD', name: 'Washington Dulles Intl', city: 'Washington', securityBufferMin: 30, walkToGateMin: 20, intlExtraMin: 25, busy: true, notes: 'AeroTrain to midfield concourses' },
-  { iata: 'SAN', name: 'San Diego Intl', city: 'San Diego', securityBufferMin: 25, walkToGateMin: 10, intlExtraMin: 20 },
-  { iata: 'PDX', name: 'Portland Intl', city: 'Portland', securityBufferMin: 20, walkToGateMin: 12, intlExtraMin: 20 },
-  { iata: 'AUS', name: 'Austin–Bergstrom Intl', city: 'Austin', securityBufferMin: 30, walkToGateMin: 10, intlExtraMin: 20, busy: true, notes: 'Notoriously slow security' },
-  { iata: 'SLC', name: 'Salt Lake City Intl', city: 'Salt Lake City', securityBufferMin: 20, walkToGateMin: 15, intlExtraMin: 20 },
-  { iata: 'CLT', name: 'Charlotte Douglas Intl', city: 'Charlotte', securityBufferMin: 25, walkToGateMin: 15, intlExtraMin: 20 },
-  { iata: 'TPA', name: 'Tampa Intl', city: 'Tampa', securityBufferMin: 20, walkToGateMin: 12, intlExtraMin: 20 },
-  { iata: 'HNL', name: 'Daniel K. Inouye Intl', city: 'Honolulu', securityBufferMin: 30, walkToGateMin: 15, intlExtraMin: 25 },
-  { iata: 'LHR', name: 'London Heathrow', city: 'London', securityBufferMin: 35, walkToGateMin: 20, intlExtraMin: 30, busy: true },
-  { iata: 'CDG', name: 'Paris Charles de Gaulle', city: 'Paris', securityBufferMin: 35, walkToGateMin: 20, intlExtraMin: 30, busy: true },
-  { iata: 'AMS', name: 'Amsterdam Schiphol', city: 'Amsterdam', securityBufferMin: 30, walkToGateMin: 20, intlExtraMin: 25 },
-  { iata: 'FRA', name: 'Frankfurt am Main', city: 'Frankfurt', securityBufferMin: 30, walkToGateMin: 20, intlExtraMin: 25, busy: true },
-  { iata: 'YYZ', name: 'Toronto Pearson Intl', city: 'Toronto', securityBufferMin: 30, walkToGateMin: 15, intlExtraMin: 25 },
-  { iata: 'YVR', name: 'Vancouver Intl', city: 'Vancouver', securityBufferMin: 25, walkToGateMin: 15, intlExtraMin: 25 },
+  { iata: 'ATL', country: 'US', name: 'Hartsfield–Jackson Atlanta', city: 'Atlanta', securityBufferMin: 35, walkToGateMin: 20, intlExtraMin: 25, busy: true, notes: 'Plane train between concourses' },
+  { iata: 'LAX', country: 'US', name: 'Los Angeles Intl', city: 'Los Angeles', securityBufferMin: 40, walkToGateMin: 20, intlExtraMin: 30, busy: true, notes: 'Heavy traffic around horseshoe' },
+  { iata: 'ORD', country: 'US', name: "O'Hare Intl", city: 'Chicago', securityBufferMin: 35, walkToGateMin: 20, intlExtraMin: 25, busy: true },
+  { iata: 'DFW', country: 'US', name: 'Dallas/Fort Worth Intl', city: 'Dallas', securityBufferMin: 30, walkToGateMin: 20, intlExtraMin: 25, busy: true, notes: 'Skylink between terminals' },
+  { iata: 'DEN', country: 'US', name: 'Denver Intl', city: 'Denver', securityBufferMin: 30, walkToGateMin: 20, intlExtraMin: 25, busy: true, notes: 'Train to A/B/C concourses' },
+  { iata: 'JFK', country: 'US', name: 'John F. Kennedy Intl', city: 'New York', securityBufferMin: 40, walkToGateMin: 15, intlExtraMin: 30, busy: true },
+  { iata: 'LGA', country: 'US', name: 'LaGuardia', city: 'New York', securityBufferMin: 30, walkToGateMin: 12, intlExtraMin: 20 },
+  { iata: 'EWR', country: 'US', name: 'Newark Liberty Intl', city: 'Newark', securityBufferMin: 35, walkToGateMin: 15, intlExtraMin: 25, busy: true },
+  { iata: 'SFO', country: 'US', name: 'San Francisco Intl', city: 'San Francisco', securityBufferMin: 30, walkToGateMin: 15, intlExtraMin: 25 },
+  { iata: 'SEA', country: 'US', name: 'Seattle–Tacoma Intl', city: 'Seattle', securityBufferMin: 35, walkToGateMin: 15, intlExtraMin: 25, busy: true, notes: 'Known for long TSA lines' },
+  { iata: 'MIA', country: 'US', name: 'Miami Intl', city: 'Miami', securityBufferMin: 35, walkToGateMin: 20, intlExtraMin: 30, busy: true },
+  { iata: 'BOS', country: 'US', name: 'Boston Logan Intl', city: 'Boston', securityBufferMin: 30, walkToGateMin: 15, intlExtraMin: 25 },
+  { iata: 'PHX', country: 'US', name: 'Phoenix Sky Harbor', city: 'Phoenix', securityBufferMin: 25, walkToGateMin: 15, intlExtraMin: 20 },
+  { iata: 'IAH', country: 'US', name: 'Houston George Bush Intl', city: 'Houston', securityBufferMin: 30, walkToGateMin: 20, intlExtraMin: 25, busy: true },
+  { iata: 'MCO', country: 'US', name: 'Orlando Intl', city: 'Orlando', securityBufferMin: 35, walkToGateMin: 15, intlExtraMin: 25, busy: true, notes: 'Tram to airside terminals' },
+  { iata: 'LAS', country: 'US', name: 'Harry Reid Intl', city: 'Las Vegas', securityBufferMin: 30, walkToGateMin: 15, intlExtraMin: 25 },
+  { iata: 'MSP', country: 'US', name: 'Minneapolis–Saint Paul Intl', city: 'Minneapolis', securityBufferMin: 25, walkToGateMin: 15, intlExtraMin: 20 },
+  { iata: 'DTW', country: 'US', name: 'Detroit Metropolitan', city: 'Detroit', securityBufferMin: 25, walkToGateMin: 15, intlExtraMin: 20 },
+  { iata: 'PHL', country: 'US', name: 'Philadelphia Intl', city: 'Philadelphia', securityBufferMin: 30, walkToGateMin: 12, intlExtraMin: 25 },
+  { iata: 'BWI', country: 'US', name: 'Baltimore/Washington Intl', city: 'Baltimore', securityBufferMin: 25, walkToGateMin: 12, intlExtraMin: 20 },
+  { iata: 'DCA', country: 'US', name: 'Ronald Reagan Washington National', city: 'Washington', securityBufferMin: 25, walkToGateMin: 10, intlExtraMin: 20 },
+  { iata: 'IAD', country: 'US', name: 'Washington Dulles Intl', city: 'Washington', securityBufferMin: 30, walkToGateMin: 20, intlExtraMin: 25, busy: true, notes: 'AeroTrain to midfield concourses' },
+  { iata: 'SAN', country: 'US', name: 'San Diego Intl', city: 'San Diego', securityBufferMin: 25, walkToGateMin: 10, intlExtraMin: 20 },
+  { iata: 'PDX', country: 'US', name: 'Portland Intl', city: 'Portland', securityBufferMin: 20, walkToGateMin: 12, intlExtraMin: 20 },
+  { iata: 'AUS', country: 'US', name: 'Austin–Bergstrom Intl', city: 'Austin', securityBufferMin: 30, walkToGateMin: 10, intlExtraMin: 20, busy: true, notes: 'Notoriously slow security' },
+  { iata: 'SLC', country: 'US', name: 'Salt Lake City Intl', city: 'Salt Lake City', securityBufferMin: 20, walkToGateMin: 15, intlExtraMin: 20 },
+  { iata: 'CLT', country: 'US', name: 'Charlotte Douglas Intl', city: 'Charlotte', securityBufferMin: 25, walkToGateMin: 15, intlExtraMin: 20 },
+  { iata: 'TPA', country: 'US', name: 'Tampa Intl', city: 'Tampa', securityBufferMin: 20, walkToGateMin: 12, intlExtraMin: 20 },
+  { iata: 'HNL', country: 'US', name: 'Daniel K. Inouye Intl', city: 'Honolulu', securityBufferMin: 30, walkToGateMin: 15, intlExtraMin: 25 },
+  { iata: 'LHR', country: 'GB', name: 'London Heathrow', city: 'London', securityBufferMin: 35, walkToGateMin: 20, intlExtraMin: 30, busy: true },
+  { iata: 'CDG', country: 'FR', name: 'Paris Charles de Gaulle', city: 'Paris', securityBufferMin: 35, walkToGateMin: 20, intlExtraMin: 30, busy: true },
+  { iata: 'AMS', country: 'NL', name: 'Amsterdam Schiphol', city: 'Amsterdam', securityBufferMin: 30, walkToGateMin: 20, intlExtraMin: 25 },
+  { iata: 'FRA', country: 'DE', name: 'Frankfurt am Main', city: 'Frankfurt', securityBufferMin: 30, walkToGateMin: 20, intlExtraMin: 25, busy: true },
+  { iata: 'YYZ', country: 'CA', name: 'Toronto Pearson Intl', city: 'Toronto', securityBufferMin: 30, walkToGateMin: 15, intlExtraMin: 25 },
+  { iata: 'YVR', country: 'CA', name: 'Vancouver Intl', city: 'Vancouver', securityBufferMin: 25, walkToGateMin: 15, intlExtraMin: 25 },
 ];
 
 const PROFILE_BY_IATA = new Map(AIRPORT_PROFILES.map((p) => [p.iata, p]));

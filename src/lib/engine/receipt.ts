@@ -99,9 +99,16 @@ const TRAVEL_SOURCE = 'The travel time you gave us, not an external measurement'
  * callers already guard on `steps.length` before rendering, but a pure
  * function should not assume its caller checked.
  */
-export function buildReceipt(result: TimelineResult): Receipt {
+/**
+ * @param shownLeaveBy the leave-by AS DISPLAYED. The receipt exists to prove
+ * the arithmetic adds up, so its bottom line must be the number the traveller
+ * can see; reconciling against the unrounded value made the receipt disagree
+ * with the headline by up to four minutes and quietly undermined the one thing
+ * it was built to demonstrate.
+ */
+export function buildReceipt(result: TimelineResult, shownLeaveBy?: Date): Receipt {
   if (!result.steps.length || Number.isNaN(result.departsAt.getTime())) {
-    return { departsAt: result.departsAt, rows: [], leaveBy: result.leaveBy, aside: null, reconciles: true };
+    return { departsAt: result.departsAt, rows: [], leaveBy: shownLeaveBy ?? result.leaveBy, aside: null, reconciles: true };
   }
 
   const rows: ReceiptRow[] = [];
@@ -164,7 +171,7 @@ export function buildReceipt(result: TimelineResult): Receipt {
   return {
     departsAt: result.departsAt,
     rows,
-    leaveBy: result.leaveBy,
+    leaveBy: shownLeaveBy ?? result.leaveBy,
     aside,
     reconciles: Math.abs(cursor.getTime() - result.leaveBy.getTime()) < 60000,
   };

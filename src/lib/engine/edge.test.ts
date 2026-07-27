@@ -121,9 +121,9 @@ describe('hostile and contradictory inputs', () => {
   });
 
   it('car seat adds security time independent of travelling with kids', () => {
-    const a = estimateDetailed(mk({ tripDetails: { hasCarSeat: false } as never }));
+    const a = estimateDetailed(mk({ tripDetails: { carSeatCount: 0 } as never }));
     const b = estimateDetailed(mk({
-      tripDetails: { travelingWithKids: false, numberOfKids: 0, hasCarSeat: true } as never,
+      tripDetails: { travelingWithKids: false, numberOfKids: 0, carSeatCount: 1 } as never,
     }));
     expect(b.leaveBy.getTime()).toBeLessThan(a.leaveBy.getTime());
   });

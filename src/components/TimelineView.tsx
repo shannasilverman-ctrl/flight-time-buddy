@@ -101,7 +101,16 @@ export function TimelineView({
     const on = shouldRound(result);
     return (d: Date) => (on ? floorToFive(d) : d);
   }, [result]);
-  const countdown = useCountdown(plan.leaveBy);
+  /*
+   * The countdown must count to the time on screen.
+   *
+   * It counted to plan.leaveBy while the headline showed displayLeaveBy(plan) —
+   * so with clientNow 08:49:25 and a 11:48 departure the h1 read "Leave by
+   * 9:48 AM" while the countdown read "58m", which lands at 9:47. The one
+   * number this product exists to produce disagreed with itself by up to four
+   * minutes, in the direction that makes a traveller later.
+   */
+  const countdown = useCountdown(shown.at);
   const heroParts = useMemo(() => formatCountdownParts(countdown), [countdown]);
 
   /**
@@ -126,7 +135,7 @@ export function TimelineView({
    * part of the model's reasoning, so it has no place in a ledger whose whole
    * point is to cite where every figure came from.
    */
-  const receipt = useMemo(() => buildReceipt(result), [result]);
+  const receipt = useMemo(() => buildReceipt(result, shown.at), [result, shown.at]);
 
   /**
    * Guard the degenerate result.
@@ -658,7 +667,9 @@ export function TimelineView({
                         isFirst ? 'text-primary' : 'text-foreground',
                       )}
                     >
-                      {formatClock(step.at)}
+                      {/* The first step IS the leave-by, so it must read the
+                          displayed time, not the unrounded one. */}
+                      {formatClock(isFirst ? shown.at : step.at)}
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-muted-foreground">{step.description}</p>

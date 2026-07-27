@@ -7,7 +7,7 @@ import { Field, Section, Segmented, Toggle, NumberStepper } from './ui';
 import { VibePicker } from './VibePicker';
 import { Disclosure } from './Disclosure';
 import { TravelTimeEstimate } from './TravelTimeEstimate';
-import { getVibe, type VibeId } from '@/lib/vibes';
+import { getVibe, opensSection, type VibeId } from '@/lib/vibes';
 import { displayLeaveBy } from '@/lib/engine/risk';
 import { formatClock } from '@/lib/ics';
 import { familiarityForKnownAirport } from '@/lib/storage';
@@ -227,7 +227,11 @@ export function QuickPlanner({
       </button>
       {!canSubmit ? (
         <p className="text-center text-xs text-muted-foreground">
-          Add your departure date and time to continue.
+          {!value.departureTime && !value.departureDate
+            ? 'Add your departure date and time to continue.'
+            : !value.departureTime
+              ? 'Add your departure time to continue.'
+              : 'Add your departure date to continue.'}
         </p>
       ) : null}
     </div>
@@ -454,7 +458,7 @@ export function DetailedPlanner({
         {tripDetails.numberOfBags > 0 ? (
           <Toggle
             label="Oversized or special items"
-            description="Skis, golf clubs, instruments, car seats."
+            description="Skis, golf clubs, instruments, sports gear."
             checked={tripDetails.hasOversizedBags}
             onChange={(v) => setTrip({ hasOversizedBags: v })}
           />
@@ -522,7 +526,8 @@ export function DetailedPlanner({
       <Disclosure
         title="Travelling with kids"
         hint="Strollers, car seats and the pace kids actually move at."
-        defaultOpen={tripDetails.travelingWithKids}
+        /* The vibe reveals these questions; it does not answer them. */
+        defaultOpen={tripDetails.travelingWithKids || opensSection(vibe) === 'kids'}
       >
         <Toggle
           label="I have kids with me"
@@ -575,11 +580,6 @@ export function DetailedPlanner({
                 suffix={(tripDetails.carSeatCount ?? 0) === 1 ? 'seat' : 'seats'}
               />
             </Field>
-            <Toggle
-              label="Bringing a car seat"
-              checked={tripDetails.hasCarSeat ?? false}
-              onChange={(v) => setTrip({ hasCarSeat: v })}
-            />
             {tripDetails.kidsAges === 'infant' || tripDetails.kidsAges === 'mixed' ? (
               <Toggle
                 label="Infant flies on a lap, not their own seat"
@@ -594,7 +594,9 @@ export function DetailedPlanner({
       <Disclosure
         title="Accessibility"
         hint="We'll build in the time these actually take."
-        defaultOpen={tripDetails.accessibilityNeeds.enabled}
+        defaultOpen={
+          tripDetails.accessibilityNeeds.enabled || opensSection(vibe) === 'accessibility'
+        }
       >
         <Toggle
           label="I have accessibility needs"
@@ -652,7 +654,11 @@ export function DetailedPlanner({
       </button>
       {!canSubmit ? (
         <p className="text-center text-xs text-muted-foreground">
-          Add your departure date and time to continue.
+          {!flightInfo.departureTime && !flightInfo.departureDate
+            ? 'Add your departure date and time to continue.'
+            : !flightInfo.departureTime
+              ? 'Add your departure time to continue.'
+              : 'Add your departure date to continue.'}
         </p>
       ) : null}
     </div>

@@ -281,7 +281,9 @@ export function estimateQuick(input: QuickInput): TimelineResult {
            description: 'Drop your checked bags' }]
       : []),
     { id: 'security', label: 'Clear security', duration: security, icon: 'security',
-      description: profile ? `TSA screening · tuned for ${profile.iata}` : 'TSA screening and security' },
+      description: profile
+        ? `${profile.country === 'US' ? 'TSA' : 'Security'} screening · tuned for ${profile.iata}`
+        : 'Security screening' },
     { id: 'gate', label: 'Reach your gate', duration: gateWalk, icon: 'coffee',
       description: 'Restroom, snacks, or a breath' },
   ];
@@ -435,8 +437,24 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
   const peakMultiplier = peakSecurityMultiplier(departsAt, expedited);
 
   let securityTime = Math.round(baseSecurity * peakMultiplier);
-  if (travelPreferences.hasClearPass) securityTime -= 15;
-  if (travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry) securityTime -= 15;
+  /*
+   * PreCheck, Global Entry and CLEAR are US programmes.
+   *
+   * These credits were applied everywhere, so a traveller departing Heathrow
+   * who ticked PreCheck and CLEAR left up to 30 minutes late for lanes that do
+   * not exist there. LHR, CDG, AMS, FRA, YYZ and YVR are all hand-tuned
+   * airports, so this was not confined to the long tail.
+   *
+   * An unknown country is treated as NOT eligible. That costs a US traveller at
+   * an unlisted airport a credit they had earned — they leave earlier than
+   * necessary — which is the survivable direction. The other default sends
+   * someone to a gate that has closed.
+   */
+  const usDeparture = profile?.country === 'US';
+  if (usDeparture) {
+    if (travelPreferences.hasClearPass) securityTime -= 15;
+    if (travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry) securityTime -= 15;
+  }
   if (tripDetails.bagType === 'personal_item_only') securityTime -= 5;
   securityTime += extraBinMinutes;
   if (tripDetails.travelingWithKids) {
@@ -453,7 +471,17 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
    * faster because there is nothing to unfold. Independent of stroller/kids
    * flags, same as hasStroller above: it can be carried by itself.
    */
-  if (tripDetails.hasCarSeat) securityTime += 8;
+  /*
+   * Derived from the COUNT, never a separate toggle.
+   *
+   * There were two fields for one fact: a hasCarSeat toggle adding 8 min here
+   * and carSeatCount adding 4 min each at the gate. One physical car seat
+   * produced three different leave-by times depending which control you
+   * touched, and the count-only path silently dropped 8 minutes AGAINST the
+   * traveller. Both costs are real — a bulky item is screened here and tagged
+   * at the jet bridge — so both stay, but they now read from one number.
+   */
+  if ((tripDetails.carSeatCount ?? 0) > 0) securityTime += 8;
   if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'own_wheelchair') securityTime += 10;
   else if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'airport_wheelchair') securityTime += 5;
   if (tripDetails.accessibilityNeeds.serviceAnimal) securityTime += 10;

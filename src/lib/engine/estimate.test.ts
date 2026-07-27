@@ -145,8 +145,14 @@ function referenceDetailed(state: DetailedInput) {
   // quiet hours. https://flightqueue.com/blog/is-tsa-precheck-worth-it
   const expedited = travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry;
   let sec = Math.round(baseSecurity * peakSecurityMultiplier(departsAt, expedited));
-  if (travelPreferences.hasClearPass) sec -= 15;
-  if (travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry) sec -= 15;
+  // Deliberate: PreCheck/Global Entry/CLEAR are US programmes. Applied
+  // everywhere, they sent a Heathrow traveller who ticked them up to 30 min
+  // late for lanes that do not exist. Unknown country counts as not eligible —
+  // that costs a credit, the other default costs the flight.
+  if (p?.country === 'US') {
+    if (travelPreferences.hasClearPass) sec -= 15;
+    if (travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry) sec -= 15;
+  }
   if (tripDetails.bagType === 'personal_item_only') sec -= 5;
   // Deliberate: extra cabin bags are extra bins at the X-ray. First carry-on is
   // already inside the airport's baseline figure; personal items count half.
@@ -161,7 +167,11 @@ function referenceDetailed(state: DetailedInput) {
     sec += (tripDetails.numberOfKids - 1) * 5;
   }
   if (tripDetails.hasStroller) sec += 10;
-  if (tripDetails.hasCarSeat) sec += 8;
+  // Deliberate: derived from the COUNT. There were two fields for one fact —
+  // a hasCarSeat toggle worth 8 min here and carSeatCount worth 4 min each at
+  // the gate — so one car seat produced three different leave-by times
+  // depending which control you touched.
+  if ((tripDetails.carSeatCount ?? 0) > 0) sec += 8;
   if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'own_wheelchair') sec += 10;
   else if (tripDetails.accessibilityNeeds.wheelchairAssistance === 'airport_wheelchair') sec += 5;
   if (tripDetails.accessibilityNeeds.serviceAnimal) sec += 10;
@@ -226,7 +236,7 @@ function baseDetailed(o: Partial<DetailedInput> = {}): DetailedInput {
       bagType: 'carry_on_only', numberOfBags: 1, hasOversizedBags: false,
       isInternational: false, airportFamiliarity: 'occasional',
       travelingWithKids: false, numberOfKids: 0, kidsAges: 'child', hasStroller: false,
-      hasCarSeat: false, lapInfant: false,
+      carSeatCount: 0, lapInfant: false,
       accessibilityNeeds: { ...DEFAULT_ACCESSIBILITY }, travelStyle: 'balanced',
       ...(o.tripDetails ?? {}),
     },
@@ -412,11 +422,11 @@ describe('estimateDetailed — parity with the reference model', () => {
     for (const kidsAges of ['infant','toddler','child','mixed'] as KidsAges[]) {
       for (const numberOfKids of [1, 2, 3]) {
         for (const hasStroller of [false, true]) {
-          for (const hasCarSeat of [false, true]) {
+          for (const carSeatCount of [0, 1, 2]) {
             for (const lapInfant of [false, true]) {
               assertParity(baseDetailed({ tripDetails: {
-                travelingWithKids: true, kidsAges, numberOfKids, hasStroller, hasCarSeat, lapInfant,
-              } as never }), `${kidsAges}/${numberOfKids}/stroller=${hasStroller}/carSeat=${hasCarSeat}/lap=${lapInfant}`);
+                travelingWithKids: true, kidsAges, numberOfKids, hasStroller, carSeatCount, lapInfant,
+              } as never }), `${kidsAges}/${numberOfKids}/stroller=${hasStroller}/carSeats=${carSeatCount}/lap=${lapInfant}`);
             }
           }
         }
@@ -528,6 +538,24 @@ describe('estimateDetailed — parity with the reference model', () => {
     }
   });
 
+  it('matches at NON-US airports, where the US programmes do not apply', () => {
+    // Every other parity case uses a US airport, so the country gate was
+    // passing by luck rather than by coverage.
+    for (const iata of ['LHR', 'CDG', 'AMS', 'FRA', 'YYZ', 'YVR']) {
+      for (const hasPreCheck of [false, true]) {
+        for (const hasClearPass of [false, true]) {
+          assertParity(
+            baseDetailed({
+              flightInfo: { originAirportIata: iata } as never,
+              travelPreferences: { hasPreCheck, hasClearPass } as never,
+            }),
+            `${iata}/pre=${hasPreCheck}/clear=${hasClearPass}`,
+          );
+        }
+      }
+    }
+  });
+
   it('matches for a maximally-loaded worst case', () => {
     assertParity(baseDetailed({
       flightInfo: { flightNumber: 'AA100', originAirportIata: 'LAX' } as never,
@@ -535,7 +563,7 @@ describe('estimateDetailed — parity with the reference model', () => {
       tripDetails: {
         bagType: 'checked', numberOfBags: 4, hasOversizedBags: true, isInternational: true,
         airportFamiliarity: 'first_time', travelingWithKids: true, numberOfKids: 3,
-        kidsAges: 'toddler', hasStroller: true, hasCarSeat: true, lapInfant: true,
+        kidsAges: 'toddler', hasStroller: true, carSeatCount: 2, lapInfant: true,
         accessibilityNeeds: {
           enabled: true, wheelchairAssistance: 'airport_wheelchair',
           mobilityPace: 'requires_extra_time', priorityBoarding: true, serviceAnimal: true,

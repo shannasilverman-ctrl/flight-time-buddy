@@ -32,7 +32,7 @@ function baseDetailed(o: Partial<DetailedInput> = {}): DetailedInput {
       bagType: 'carry_on_only', numberOfBags: 1, hasOversizedBags: false,
       isInternational: false, airportFamiliarity: 'occasional',
       travelingWithKids: false, numberOfKids: 0, kidsAges: 'child', hasStroller: false,
-      hasCarSeat: false, lapInfant: false,
+      carSeatCount: 0, lapInfant: false,
       accessibilityNeeds: { ...DEFAULT_ACCESSIBILITY }, travelStyle: 'balanced',
       ...(o.tripDetails ?? {}),
     },

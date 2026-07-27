@@ -40,7 +40,10 @@
     --warning: 38 92% 46%;
     --danger: 0 72% 51%;
 
-    --border: 38 18% 84%;
+    /* 1.39:1 against the card it separates — below the 3:1 WCAG 1.4.11 floor
+       for a boundary that is the ONLY thing distinguishing an unselected
+       control from its background. */
+    --border: 38 22% 66%;
     --input: 40 34% 97%;
     --ring: 10 70% 47%;
 
@@ -76,8 +79,9 @@
     --warning: 38 92% 58%;
     --danger: 0 70% 62%;
 
-    /* A border you cannot see is not a border. */
-    --border: 246 14% 38%;
+    /* A border you cannot see is not a border. 38% measured 2.09:1 against the
+       card and 2.67:1 against the page; 50% clears 3:1 on both. */
+    --border: 246 14% 50%;
     --input: 246 18% 23%;
     --ring: 14 100% 70%;
 
@@ -127,8 +131,18 @@
     letter-spacing: -0.01em;
   }
 
+  /*
+    An OUTLINE, not a ring.
+    Tailwind's ring is a box-shadow, and .seg-item[data-active='true'] sets
+    box-shadow with higher specificity (0,2,0 vs 0,1,0). Roving tabindex means
+    the focused segmented item is ALWAYS data-active, so the focused and blurred
+    pills rendered byte-identically — no keyboard focus indicator at all, a
+    WCAG 2.4.7 Level A failure. outline cannot be clobbered by a box-shadow
+    rule, which kills the whole class of override rather than this one instance.
+  */
   :focus-visible {
-    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -214,8 +228,11 @@
   /* 44px floor: WCAG 2.5.8 and Apple HIG.
      min-width forces a 4-option group to WRAP to two rows rather than squeeze
      each chip until its label breaks mid-word ("Drop-" / "off"). */
+  /* bg-muted, not bg-surface: an unselected chip sat on a card of exactly the
+     same colour (1.00:1), so the only thing separating them was a border that
+     itself failed contrast. */
   .seg-item {
-    @apply flex-1 rounded-xl border border-border bg-surface px-3 py-2.5
+    @apply flex-1 rounded-xl border border-border bg-muted px-3 py-2.5
            text-sm font-medium text-foreground transition-colors
            hover:border-primary/40 active:scale-[0.98];
     min-width: 5.75rem;

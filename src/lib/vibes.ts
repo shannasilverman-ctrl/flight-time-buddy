@@ -93,6 +93,18 @@ export const VIBES: Vibe[] = [
   },
 ];
 
+/**
+ * Which optional section this vibe should REVEAL — never answer.
+ *
+ * The distinction the whole design rests on: choosing "Doing this with kids"
+ * opens the kids questions; it does not decide that you have a stroller.
+ */
+export function opensSection(id: VibeId): 'kids' | 'accessibility' | null {
+  if (id === 'kids') return 'kids';
+  if (id === 'slow') return 'accessibility';
+  return null;
+}
+
 export function getVibe(id: VibeId): Vibe {
   return VIBES.find((v) => v.id === id) ?? VIBES[1];
 }
@@ -124,32 +136,27 @@ export function applyVibe(input: DetailedInput, id: VibeId): DetailedInput {
     case 'sprint':
     case 'lounge':
       return base;
+    /*
+     * kids and slow set PACE ONLY, like every other card.
+     *
+     * They used to write travelingWithKids, kidsAges, hasStroller,
+     * accessibilityNeeds.enabled and mobilityPace — facts the traveller never
+     * entered, sticky across a later card change, worth a measured 50 minutes.
+     * Picking kids then coffee gave a different answer from picking coffee,
+     * with the same card checked.
+     *
+     * The section description directly above these cards promises "Everything
+     * else below stays exactly as you set it". That promise was written while
+     * these two cases still broke it, which made the copy a lie rather than
+     * merely an omission.
+     *
+     * Opening the relevant panel is now signalled to the UI separately (see
+     * opensSection), so the card still reveals the questions without answering
+     * any of them.
+     */
     case 'kids':
-      return {
-        ...base,
-        tripDetails: {
-          ...base.tripDetails,
-          travelingWithKids: true,
-          numberOfKids: Math.max(1, trip.numberOfKids),
-          kidsAges: trip.travelingWithKids ? trip.kidsAges : 'mixed',
-          hasStroller: trip.travelingWithKids ? trip.hasStroller : true,
-        },
-      };
     case 'slow':
-      return {
-        ...base,
-        tripDetails: {
-          ...base.tripDetails,
-          accessibilityNeeds: {
-            ...trip.accessibilityNeeds,
-            enabled: true,
-            mobilityPace:
-              trip.accessibilityNeeds.mobilityPace === 'standard'
-                ? 'slower'
-                : trip.accessibilityNeeds.mobilityPace,
-          },
-        },
-      };
+      return base;
     default:
       return base;
   }

@@ -138,6 +138,7 @@ function toProfile(row: WorldAirportRow): AirportProfile {
     iata: row.i,
     name: row.n,
     city: row.c || row.n,
+    country: row.y,
     ...CLASS_DEFAULTS[row.t],
     busy: row.t === 'L',
     notes: undefined,
