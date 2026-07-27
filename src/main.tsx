@@ -1,3 +1,5 @@
+// cache-bust: 2026-07-27T-recover — forces a new bundle hash to escape a
+// poisoned edge-cache entry that served index.html under the old asset URL.
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
