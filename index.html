@@ -59,5 +59,12 @@
       </p>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>
+    <!--
+      Boot check. If the module above never executes — as happened when an edge
+      cache served index.html under a hashed JS URL — this clears caches and
+      service workers and reloads once, so the failure heals itself instead of
+      leaving a blank page in front of someone with a flight to catch.
+    -->
+    <script src="/recover.js" defer></script>
   </body>
 </html>

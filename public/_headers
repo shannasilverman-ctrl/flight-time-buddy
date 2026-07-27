@@ -38,3 +38,8 @@
 
 /sw.js
   Cache-Control: public, max-age=0, must-revalidate
+
+# The recovery script is the thing that rescues a poisoned cache. It must never
+# be served from one itself.
+/recover.js
+  Cache-Control: public, max-age=0, must-revalidate
