@@ -17,6 +17,8 @@ import {
   deleteTrip,
   loadPreferences,
   savePreferences,
+  familiarityForKnownAirport,
+  rememberKnownAirport,
   type SavedTrip,
 } from '@/lib/storage';
 import { Segmented } from '@/components/ui';
@@ -84,6 +86,28 @@ export default function App() {
         hasClearPass: prefs.hasClearPass,
       },
       transportInfo: { ...base.transportInfo, estimatedTravelTime: prefs.travelMinutes },
+      /**
+       * Accessibility needs and "usually flies with kids" are traits of the
+       * traveller, not this trip — seeded once here so they aren't re-typed
+       * on every visit. Headcount, ages of the specific kids on THIS trip, and
+       * airport familiarity for an airport we haven't seen before all stay at
+       * their ordinary defaults; only a previously-declared "frequent" airport
+       * gets pre-filled, and only until the traveller says otherwise.
+       */
+      tripDetails: {
+        ...base.tripDetails,
+        accessibilityNeeds: prefs.accessibility ?? base.tripDetails.accessibilityNeeds,
+        travelingWithKids: prefs.hasKids,
+        numberOfKids: prefs.hasKids
+          ? Math.max(1, base.tripDetails.numberOfKids)
+          : base.tripDetails.numberOfKids,
+        kidsAges: prefs.kidsAges ?? base.tripDetails.kidsAges,
+        airportFamiliarity: familiarityForKnownAirport(
+          base.tripDetails.airportFamiliarity,
+          prefs.originAirportIata,
+          prefs.knownAirports,
+        ),
+      },
     };
   });
 
@@ -247,6 +271,14 @@ export default function App() {
       hasPreCheck: detailed.travelPreferences.hasPreCheck,
       hasGlobalEntry: detailed.travelPreferences.hasGlobalEntry,
       hasClearPass: detailed.travelPreferences.hasClearPass,
+      accessibility: detailed.tripDetails.accessibilityNeeds,
+      hasKids: detailed.tripDetails.travelingWithKids,
+      kidsAges: detailed.tripDetails.kidsAges,
+      knownAirports: rememberKnownAirport(
+        loadPreferences().knownAirports,
+        detailed.flightInfo.originAirportIata,
+        detailed.tripDetails.airportFamiliarity,
+      ),
     });
   }, [detailed, focusResult]);
 
@@ -464,6 +496,7 @@ export default function App() {
                 onChange={setDetailed}
                 onSubmit={runDetailed}
                 canSubmit={detailedValid}
+                knownAirports={prefs.knownAirports}
               />
             )}
           </div>

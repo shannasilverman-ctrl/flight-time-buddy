@@ -8,6 +8,7 @@ import { VibePicker } from './VibePicker';
 import { getVibe, type VibeId } from '@/lib/vibes';
 import { displayLeaveBy } from '@/lib/engine/risk';
 import { formatClock } from '@/lib/ics';
+import { familiarityForKnownAirport } from '@/lib/storage';
 import {
   type DetailedInput,
   type QuickInput,
@@ -228,6 +229,7 @@ export function DetailedPlanner({
   onVibe,
   onSubmit,
   canSubmit,
+  knownAirports = [],
 }: {
   value: DetailedInput;
   onChange: (next: DetailedInput) => void;
@@ -235,6 +237,8 @@ export function DetailedPlanner({
   onVibe: (id: VibeId) => void;
   onSubmit: () => void;
   canSubmit: boolean;
+  /** Airports this traveller has previously marked "frequent" — see storage.ts. */
+  knownAirports?: string[];
 }) {
   const { flightInfo, travelPreferences, transportInfo, tripDetails } = value;
 
@@ -293,7 +297,21 @@ export function DetailedPlanner({
         iata={flightInfo.originAirportIata ?? ''}
         onDate={(v) => setFlight({ departureDate: v })}
         onTime={(v) => setFlight({ departureTime: v })}
-        onIata={(v) => setFlight({ originAirportIata: v })}
+        onIata={(v) => {
+          // Switching to an airport we've been told is "frequent" pre-fills
+          // that familiarity; switching away, or to one we don't know,
+          // leaves whatever the traveller already chose alone.
+          const familiarity = familiarityForKnownAirport(
+            tripDetails.airportFamiliarity,
+            v,
+            knownAirports,
+          );
+          onChange({
+            ...value,
+            flightInfo: { ...flightInfo, originAirportIata: v },
+            tripDetails: { ...tripDetails, airportFamiliarity: familiarity },
+          });
+        }}
       />
 
       <Section

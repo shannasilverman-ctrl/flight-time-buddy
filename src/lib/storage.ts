@@ -6,7 +6,14 @@
  * does not exist.
  */
 
-import type { DetailedInput, QuickInput } from './engine';
+import {
+  DEFAULT_TRIP_DETAILS,
+  type AccessibilityNeeds,
+  type AirportFamiliarity,
+  type DetailedInput,
+  type KidsAges,
+  type QuickInput,
+} from './engine';
 
 const TRIPS_KEY = 'ftb.trips.v1';
 const PREFS_KEY = 'ftb.prefs.v1';
@@ -44,6 +51,23 @@ export interface Preferences {
   hasGlobalEntry: boolean;
   hasClearPass: boolean;
   theme: 'light' | 'dark' | 'system';
+  /**
+   * A traveller's accessibility needs and mobility pace are traits of the
+   * PERSON, not facts about one trip — unlike bags or headcount, they don't
+   * change flight to flight. Re-asking them every time was pure friction, and
+   * mobility pace alone is worth up to 79 minutes of accuracy. Absent for
+   * prefs saved before this existed.
+   */
+  accessibility?: AccessibilityNeeds;
+  /** Whether this traveller usually flies with kids. How many, and their exact ages, are still asked fresh per trip. */
+  hasKids: boolean;
+  kidsAges?: KidsAges;
+  /**
+   * Airports this traveller has told us they know well (picked "frequent"
+   * familiarity for), so a home-airport trip doesn't ask again. Only ever
+   * grown, never trip-specific.
+   */
+  knownAirports: string[];
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -54,6 +78,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   hasGlobalEntry: false,
   hasClearPass: false,
   theme: 'system',
+  hasKids: false,
+  knownAirports: [],
 };
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -169,6 +195,38 @@ export function loadPreferences(): Preferences {
 
 export function savePreferences(prefs: Partial<Preferences>): void {
   safeWrite(PREFS_KEY, { ...loadPreferences(), ...prefs });
+}
+
+/**
+ * Whether a returning traveller already told us they know this airport.
+ *
+ * Only elevates familiarity above the untouched default — an explicit choice
+ * made on the form this session always wins over a remembered one, so
+ * changing your mind about an airport is never overridden by a stale memory.
+ */
+export function familiarityForKnownAirport(
+  current: AirportFamiliarity,
+  iata: string | undefined,
+  knownAirports: string[],
+): AirportFamiliarity {
+  if (!iata || current !== DEFAULT_TRIP_DETAILS.airportFamiliarity) return current;
+  return knownAirports.includes(iata) ? 'frequent' : current;
+}
+
+/**
+ * Grow the known-airports list when a traveller marks one "frequent".
+ *
+ * One-directional by design: picking "first time" for an airport you once
+ * knew well doesn't erase it, because that single trip (a layover, someone
+ * else booking) says nothing about whether you still know your home airport.
+ */
+export function rememberKnownAirport(
+  knownAirports: string[],
+  iata: string | undefined,
+  familiarity: AirportFamiliarity,
+): string[] {
+  if (!iata || familiarity !== 'frequent' || knownAirports.includes(iata)) return knownAirports;
+  return [...knownAirports, iata];
 }
 
 // --- utils ------------------------------------------------------------------

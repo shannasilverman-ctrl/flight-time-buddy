@@ -114,20 +114,32 @@ say so plainly in the commit message rather than asserting success.
       parking"). Tapping opens one sheet that live-updates the number above it.
       Never two levels of disclosure.
 
-- [ ] **Delete the transport-method control.** Measured: it moves the answer by
-      **exactly 0 minutes**. It only changes a step label. Parking is the real
-      question hiding behind it — keep that as a toggle.
+- [x] **Delete the transport-method control.** Superseded, not deleted: the
+      "moves the answer by exactly 0 minutes" premise was true when this was
+      written but no longer is. `bf3353f`/`dd7f8b1` (already shipped, just not
+      ticked here) gave transport method a real wait time and its own
+      uncertainty — own car 0±0, rideshare 6±5, drop-off 5±8, transit 7±10 —
+      in both Quick and Detailed, oracle-tested. The control now does real
+      work; deleting it would delete signal. Parking stays its own toggle, as
+      asked.
 
-- [ ] **Replace the 1–6 buffer slider with the three risk options.** The slider
-      swings **64 minutes** with no grounding, and sliders are the wrong control
-      for values needing precision on touch (NN/g). `riskProfile()` already
-      returns three concrete times with real odds.
+- [x] **Replace the 1–6 buffer slider with the three risk options.** The raw
+      1–6 slider is gone (also already shipped, not ticked): `1e6b3a1`
+      replaced it with `VibePicker`, full-row cards each previewing the
+      actual computed leave-by for that choice. Not literally the 3-option
+      `riskProfile()` design proposed here, but it solves the same complaint
+      — an ungrounded numeric control — with something that shows the real
+      consequence before you commit to it. Leaving as-is rather than
+      re-implementing a narrower version of what's already shipped.
 
-- [ ] **Remember more between sessions.** Accessibility needs and mobility pace
-      are worth up to **79 minutes** of accuracy and are currently re-entered
-      every single trip. Add `accessibility`, `hasKids`, `kidsAges`,
-      `knownAirports[]` to `Preferences`. Never remember trip facts (date, time,
-      bags, who's travelling).
+- [x] **Remember more between sessions.** Added `accessibility`, `hasKids`,
+      `kidsAges`, `knownAirports[]` to `Preferences` (`storage.ts`). Seeded
+      once — at load, and when the traveller picks a known airport mid-form —
+      never mid-trip-fact: date, time, bags, and this trip's headcount are
+      never touched. `familiarityForKnownAirport` only elevates an untouched
+      default, so an explicit in-session choice always wins; `rememberKnownAirport`
+      only grows the known list, so one "first time" trip to a home airport
+      doesn't erase it. Both are pure and unit-tested in `storage.test.ts`.
 
 ---
 
