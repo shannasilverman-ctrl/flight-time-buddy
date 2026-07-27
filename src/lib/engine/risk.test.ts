@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { riskProfile, describeRisk } from './risk';
+import { riskProfile, describeRisk, displayLeaveBy, spreadMinutes } from './risk';
 import { estimateQuick, estimateDetailed } from './estimate';
 import { makeDefaultDetailedInput } from './defaults';
 
@@ -120,6 +120,73 @@ describe('riskProfile', () => {
     const r = riskProfile(result);
     expect(r.recommended.risk).toBeGreaterThan(0);
     expect(r.safer.risk).toBeLessThan(r.tighter.risk);
+  });
+});
+
+describe('displayLeaveBy', () => {
+  const mk = (mins: number) =>
+    estimateQuick({
+      departureDate: '2026-08-14',
+      // Pick a departure that lands leave-by on an awkward minute.
+      departureTime: `14:${String(mins).padStart(2, '0')}`,
+      bufferLevel: 3,
+      originAirportIata: 'ATL',
+    });
+
+  it('NEVER rounds later than the model said', () => {
+    // This is the safety-critical property. Rounding to nearest would
+    // sometimes push the shown time past the computed one; being early costs
+    // inconvenience, being late costs the flight.
+    for (let m = 0; m < 60; m++) {
+      const r = mk(m);
+      const { at } = displayLeaveBy(r);
+      expect(at.getTime(), `departure :${m}`).toBeLessThanOrEqual(r.leaveBy.getTime());
+    }
+  });
+
+  it('never drops more than four minutes', () => {
+    for (let m = 0; m < 60; m++) {
+      const r = mk(m);
+      const { at } = displayLeaveBy(r);
+      const dropped = (r.leaveBy.getTime() - at.getTime()) / 60000;
+      expect(dropped, `departure :${m}`).toBeLessThan(5);
+    }
+  });
+
+  it('lands on a five-minute boundary when it rounds at all', () => {
+    for (let m = 0; m < 60; m++) {
+      const { at, rounded } = displayLeaveBy(mk(m));
+      if (rounded) expect(at.getMinutes() % 5, `departure :${m}`).toBe(0);
+    }
+  });
+
+  it('reports honestly whether it rounded', () => {
+    for (let m = 0; m < 60; m++) {
+      const r = mk(m);
+      const { at, rounded } = displayLeaveBy(r);
+      expect(rounded, `departure :${m}`).toBe(at.getTime() !== r.leaveBy.getTime());
+    }
+  });
+
+  it('keeps the exact minute when the estimate is genuinely tight', () => {
+    // A short hop from a quiet airport really does resolve finely; flattening
+    // it would throw away information we actually have.
+    const tight = estimateQuick({
+      departureDate: '2026-08-14',
+      departureTime: '14:37',
+      bufferLevel: 1,
+      originAirportIata: 'PDX',
+      travelMinutes: 5,
+    });
+    expect(spreadMinutes(tight)).toBeLessThan(8);
+    expect(displayLeaveBy(tight).rounded).toBe(false);
+  });
+
+  it('survives an invalid plan without inventing a time', () => {
+    const empty = estimateQuick({ departureDate: '', departureTime: '', bufferLevel: 3 });
+    const { at, rounded } = displayLeaveBy(empty);
+    expect(rounded).toBe(false);
+    expect(Number.isNaN(at.getTime())).toBe(true);
   });
 });
 

@@ -6,7 +6,9 @@ import {
 } from 'lucide-react';
 import { useMemo } from 'react';
 import type { StepIcon, TimelineResult } from '@/lib/engine';
-import { riskProfile, describeRisk, hasTighterOption } from '@/lib/engine/risk';
+import {
+  riskProfile, describeRisk, hasTighterOption, displayLeaveBy, shouldRound, floorToFive,
+} from '@/lib/engine/risk';
 import { useCountdown, useWakeLock } from './Countdown';
 import { formatCountdown } from '@/lib/countdown';
 import { formatClock, downloadIcs } from '@/lib/ics';
@@ -54,6 +56,16 @@ export function TimelineView({
   const [shareMsg, setShareMsg] = useState<string | null>(null);
   const risk = useMemo(() => riskProfile(result), [result]);
   const showTighter = useMemo(() => hasTighterOption(result), [result]);
+  const shown = useMemo(() => displayLeaveBy(result), [result]);
+  /**
+   * The alternatives must be rounded on the same rule as the hero, or the
+   * screen contradicts itself — the headline said 10:00 while the row beneath
+   * it said 10:02 for the very same option.
+   */
+  const roundOption = useMemo(() => {
+    const on = shouldRound(result);
+    return (d: Date) => (on ? floorToFive(d) : d);
+  }, [result]);
   const countdown = useCountdown(result.leaveBy);
   const urgent = countdown.phase === 'now' || countdown.phase === 'late';
   useWakeLock(countdown.phase === 'imminent' || countdown.phase === 'now');
@@ -169,8 +181,8 @@ export function TimelineView({
 
             <p className="mt-1 text-lg font-medium text-muted-foreground">
               {countdown.phase === 'now' || countdown.phase === 'late'
-                ? `You planned to leave at ${formatClock(result.leaveBy)}`
-                : `that's ${formatClock(result.leaveBy)}`}
+                ? `You planned to leave at ${formatClock(shown.at)}`
+                : `that's ${formatClock(shown.at)}`}
             </p>
             {/* A 12:30 AM flight means leaving the previous evening. Burying
                 that under a header showing the FLIGHT's date is a 24-hour
@@ -180,7 +192,7 @@ export function TimelineView({
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   That&apos;s{' '}
-                  {result.leaveBy.toLocaleDateString('en-US', {
+                  {shown.at.toLocaleDateString('en-US', {
                     weekday: 'long',
                     month: 'short',
                     day: 'numeric',
@@ -242,7 +254,7 @@ export function TimelineView({
                         isRec ? 'text-primary' : 'text-foreground',
                       )}
                     >
-                      {formatClock(o.leaveBy)}
+                      {formatClock(roundOption(o.leaveBy))}
                     </span>
                     {/* Label above, odds beneath — a single row could not hold
                         both without truncating one of them. */}

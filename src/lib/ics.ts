@@ -7,6 +7,7 @@
  */
 
 import type { TimelineResult } from './engine';
+import { displayLeaveBy } from './engine/risk';
 
 function pad(n: number): string {
   return String(n).padStart(2, '0');
@@ -116,7 +117,7 @@ export function buildIcs(result: TimelineResult, options: IcsOptions = {}): stri
     `UID:${baseUid}-leave@flighttimebuddy`,
     'SEQUENCE:0',
     `DTSTAMP:${utcStamp(now)}`,
-    `DTSTART:${localStamp(result.leaveBy)}`,
+    `DTSTART:${localStamp(displayLeaveBy(result).at)}`,
     `DTEND:${localStamp(result.departsAt)}`,
     `SUMMARY:${esc(title)}`,
     `DESCRIPTION:${esc(description)}`,

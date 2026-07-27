@@ -1,4 +1,5 @@
 import type { TimelineResult } from './engine';
+import { displayLeaveBy } from './engine/risk';
 import { formatClock } from './ics';
 
 export function buildShareText(result: TimelineResult, flightNumber?: string): string {
@@ -16,7 +17,7 @@ export function buildShareText(result: TimelineResult, flightNumber?: string): s
 
   return (
     `${header}\n\n` +
-    `Leave by ${formatClock(result.leaveBy)}\n\n` +
+    `Leave by ${formatClock(displayLeaveBy(result).at)}\n\n` +
     `${body}\n` +
     `${formatClock(result.departsAt)}  Departure\n\n` +
     `via Flight Time Buddy`

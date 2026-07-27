@@ -282,3 +282,59 @@ function schedulableHeadroomMinutes(result: TimelineResult): number {
 export function hasTighterOption(result: TimelineResult): boolean {
   return schedulableHeadroomMinutes(result) > 5;
 }
+
+/** How wide the estimate actually is, in minutes. Exposed for display logic. */
+export function spreadMinutes(result: TimelineResult): number {
+  return sigmaMinutes(result);
+}
+
+/**
+ * The leave-by time as it should be SHOWN.
+ *
+ * Precision is a claim. People infer an advisor's confidence from how many
+ * significant digits they use, and they do it reliably enough that spurious
+ * precision reads as a sincere signal rather than a rounding artefact
+ * (Jerez-Fernandez, Angulo & Oppenheimer, *Psychological Science*, 2014).
+ *
+ * So "8:47" tells a traveller we resolve this to the minute. When the spread
+ * is ±18 minutes, that is not true, and the credibility it buys is borrowed
+ * against a promise the model cannot keep.
+ *
+ * Two rules:
+ *
+ *   1. Round only when the spread is wide enough that the extra digit is
+ *      noise. A short, well-known journey genuinely does resolve finely, and
+ *      flattening it would throw away real information.
+ *   2. **Always round DOWN, never to nearest.** Rounding to nearest would
+ *      sometimes push the displayed time later than the model's own answer.
+ *      Being early costs inconvenience; being late costs the flight. The
+ *      asymmetry decides the direction.
+ */
+export function displayLeaveBy(result: TimelineResult): {
+  at: Date;
+  rounded: boolean;
+} {
+  const exact = result.leaveBy;
+  if (Number.isNaN(exact.getTime())) return { at: exact, rounded: false };
+  if (!shouldRound(result)) return { at: exact, rounded: false };
+
+  const at = floorToFive(exact);
+  return { at, rounded: at.getTime() !== exact.getTime() };
+}
+
+/** Whether this estimate is loose enough that the minute digit is noise. */
+export function shouldRound(result: TimelineResult): boolean {
+  // Under this, a short well-known journey genuinely does resolve finely.
+  const TIGHT_ENOUGH_MIN = 8;
+  return spreadMinutes(result) >= TIGHT_ENOUGH_MIN;
+}
+
+/** Down to the previous five-minute mark. Never up — see displayLeaveBy. */
+export function floorToFive(d: Date): Date {
+  if (Number.isNaN(d.getTime())) return d;
+  const dropped = d.getMinutes() % 5;
+  if (dropped === 0 && d.getSeconds() === 0) return d;
+  const out = new Date(d.getTime() - dropped * 60000);
+  out.setSeconds(0, 0);
+  return out;
+}

@@ -34,7 +34,7 @@ say so plainly in the commit message rather than asserting success.
       hero, `that's 8:15 PM` at ~21px beneath. Files: `src/components/Countdown.tsx`,
       `src/components/TimelineView.tsx`.
 
-- [ ] **Round the headline to 5 minutes unless the estimate is genuinely tight.**
+- [x] **Round the headline to 5 minutes unless the estimate is genuinely tight.**
       Precision is read as a confidence claim (Jerez-Fernandez et al.,
       *Psychological Science* 2014 — observers infer credibility from
       significant digits). Our spread is often ±18 min, so "8:47" overstates
@@ -187,3 +187,5 @@ say so plainly in the commit message rather than asserting success.
 - [x] Result hierarchy inverted — the countdown is the hero, the clock time is
       the caption; seconds only render inside the final stretch
 - [x] Self-correcting, boundary-aligned timer
+- [x] Headline rounds to 5 minutes when the spread is wide — always DOWN,
+      never to nearest; hero, risk rows, .ics and share text all agree
