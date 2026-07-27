@@ -22,6 +22,7 @@ import {
 import { Segmented } from '@/components/ui';
 import { QuickPlanner, DetailedPlanner, type Mode } from '@/components/Planner';
 import { applyVibe, getVibe, type VibeId } from '@/lib/vibes';
+import { consumeShare, clearShareUrl } from '@/lib/shareTarget';
 import { TimelineView } from '@/components/TimelineView';
 import { SavedTrips } from '@/components/SavedTrips';
 import { cn } from '@/lib/cn';
@@ -72,6 +73,40 @@ export default function App() {
   const [resultFlightNumber, setResultFlightNumber] = useState<string>('');
   const [trips, setTrips] = useState<SavedTrip[]>(() => loadTrips());
   const [savedThis, setSavedThis] = useState(false);
+
+  /**
+   * A confirmation email shared in from Gmail (or anywhere else).
+   *
+   * Runs once on mount. The payload is stripped from the address bar
+   * immediately afterwards — a confirmation email carries a booking reference
+   * and a passenger name, and leaving that in the URL puts it in history.
+   */
+  useEffect(() => {
+    const shared = consumeShare(window.location.pathname, window.location.search);
+    if (!shared) return;
+    clearShareUrl();
+
+    if (!shared.usable) {
+      setAnnouncement(
+        "We couldn't find a flight in what you shared. Fill in the fields below instead.",
+      );
+      return;
+    }
+
+    const p = shared.parsed;
+    setMode('detailed');
+    setDetailed((d) => ({
+      ...d,
+      flightInfo: {
+        ...d.flightInfo,
+        flightNumber: p.flightNumber ?? d.flightInfo.flightNumber,
+        departureDate: p.departureDate ?? d.flightInfo.departureDate,
+        departureTime: p.departureTime ?? d.flightInfo.departureTime,
+        originAirportIata: p.originAirportIata ?? d.flightInfo.originAirportIata,
+      },
+    }));
+    setAnnouncement('We filled in your flight from the email you shared.');
+  }, []);
   // ±10 min manual adjustment on top of the computed plan. Reset on every
   // fresh estimate; restored per trip when reopening a saved one.
   const [nudgeMinutes, setNudgeMinutes] = useState(0);

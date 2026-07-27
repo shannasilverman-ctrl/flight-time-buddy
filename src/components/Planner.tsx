@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react';
 import { AirportPicker } from './AirportPicker';
 import { FlightNumberInput } from './FlightNumberInput';
 import { ItineraryPaste } from './ItineraryPaste';
+import { GmailImport } from './GmailImport';
 import { Field, Section, Segmented, Toggle, NumberStepper } from './ui';
 import { VibePicker } from './VibePicker';
 import { getVibe, type VibeId } from '@/lib/vibes';
@@ -233,6 +234,20 @@ export function DetailedPlanner({
         title="Start here"
         description="Paste your confirmation email and we'll fill in everything below."
       >
+        <GmailImport
+          onParsed={(p) =>
+            onChange({
+              ...value,
+              flightInfo: {
+                ...flightInfo,
+                flightNumber: p.flightNumber ?? flightInfo.flightNumber,
+                departureDate: p.departureDate ?? flightInfo.departureDate,
+                departureTime: p.departureTime ?? flightInfo.departureTime,
+                originAirportIata: p.originAirportIata ?? flightInfo.originAirportIata,
+              },
+            })
+          }
+        />
         <ItineraryPaste
           onParsed={(p) =>
             onChange({

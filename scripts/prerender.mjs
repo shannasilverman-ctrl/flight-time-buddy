@@ -329,7 +329,34 @@ function run() {
     `\n</urlset>\n`;
   writeFileSync(join(DIST, 'sitemap.xml'), sitemap);
 
+  patchCspForGmail();
   console.log(`prerender: landing + ${AIRPORT_PROFILES.length} airport pages, ${urls.length} URLs in sitemap`);
 }
+
+/**
+ * Widen the CSP only when Gmail import is actually enabled.
+ *
+ * Google Identity Services loads a script from accounts.google.com and the
+ * import calls gmail.googleapis.com. Both are blocked by the default policy,
+ * which is correct: while the feature is dormant those origins have no
+ * business being allowed. Baking them in permanently would weaken the policy
+ * for a capability the build does not ship.
+ *
+ * Patching here, keyed off the same env var that enables the UI, means the two
+ * can never drift apart — you cannot end up with a working button and a
+ * blocking CSP, which is exactly the kind of trap that only shows up in
+ * production.
+ */
+function patchCspForGmail() {
+  if (!process.env.VITE_GOOGLE_CLIENT_ID) return;
+  const file = join(DIST, '_headers');
+  if (!existsSync(file)) return;
+  const patched = readFileSync(file, 'utf8')
+    .replace("connect-src 'self' https://api.adsbdb.com", "connect-src 'self' https://api.adsbdb.com https://gmail.googleapis.com https://oauth2.googleapis.com")
+    .replace("script-src 'self'", "script-src 'self' https://accounts.google.com");
+  writeFileSync(file, patched);
+  console.log('prerender: CSP widened for Gmail import (client ID present)');
+}
+
 
 run();
