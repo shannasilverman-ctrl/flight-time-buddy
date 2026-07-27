@@ -5,6 +5,7 @@ import {
   loadWorldAirports, searchWorldAirports, getWorldAirport,
   type AirportProfile,
 } from '@/lib/engine';
+import { worldAirportsUnavailable } from '@/lib/engine';
 import { cn } from '@/lib/cn';
 
 export function AirportPicker({
@@ -184,10 +185,24 @@ export function AirportPicker({
 
       {open && query && results.length === 0 ? (
         <div className="card-lift absolute z-30 mt-2 w-full p-4">
-          <p className="text-sm text-muted-foreground">
-            No airport matches “{query}”. You can still plan without one — we'll use
-            conservative default timings.
-          </p>
+          {/*
+            Two different truths, and they must not be conflated. If the full
+            list never downloaded we are searching 35 airports, not 3,271 —
+            saying "no airport matches BOI" would be denying that Boise exists
+            rather than admitting what we could not fetch.
+          */}
+          {worldAirportsUnavailable() ? (
+            <p className="text-sm text-muted-foreground">
+              We couldn't load the full airport list, so search is limited to major
+              hubs right now. Reconnect to find “{query}” — or plan without an airport
+              and we'll use conservative default timings.
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No airport matches “{query}”. You can still plan without one — we'll use
+              conservative default timings.
+            </p>
+          )}
         </div>
       ) : null}
     </div>

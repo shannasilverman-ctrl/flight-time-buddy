@@ -49,19 +49,44 @@ const CLASS_DEFAULTS = {
 let cache: WorldAirportRow[] | null = null;
 let inflight: Promise<WorldAirportRow[]> | null = null;
 
+/**
+ * Whether the dataset failed to load, as distinct from loading and being
+ * empty.
+ *
+ * The catch below sets cache = [] so the app keeps working on the tuned 35.
+ * But an empty cache is then indistinguishable from a successful load, and the
+ * picker was telling people "No airport matches BOI" when the truth was "we
+ * could not download the airport list". Boise exists; we just did not have it.
+ * Saying so is the difference between a limitation and a lie.
+ */
+let loadFailed = false;
+
 /** Fetch once, keep in memory. Safe to call repeatedly. */
 export function loadWorldAirports(): Promise<WorldAirportRow[]> {
   if (cache) return Promise.resolve(cache);
   if (inflight) return inflight;
 
   inflight = fetch('/airports-world.json')
-    .then((r) => (r.ok ? r.json() : []))
+    /*
+      A non-ok response is a FAILURE to load, not a list containing no
+      airports. Returning [] here without flagging it produced exactly the
+      misleading "no airport matches BOI" the flag exists to prevent — the
+      offline branch was fixed and this one, one line away, was not.
+    */
+    .then((r) => {
+      if (!r.ok) {
+        loadFailed = true;
+        return [];
+      }
+      return r.json();
+    })
     .then((rows: WorldAirportRow[]) => {
       cache = Array.isArray(rows) ? rows : [];
       return cache;
     })
     .catch(() => {
       // Offline before the asset was cached — the tuned 35 still work.
+      loadFailed = true;
       cache = [];
       return cache;
     })
@@ -75,6 +100,21 @@ export function loadWorldAirports(): Promise<WorldAirportRow[]> {
 /** True once the dataset is in memory. */
 export function worldAirportsReady(): boolean {
   return cache !== null;
+}
+
+/**
+ * True when the full list could not be fetched, so search is running on the
+ * tuned 35 alone. Lets the UI explain a miss instead of denying the airport.
+ */
+export function worldAirportsUnavailable(): boolean {
+  return loadFailed;
+}
+
+/** Testing seam — the module holds process-wide state. */
+export function __resetWorldAirports(): void {
+  cache = null;
+  inflight = null;
+  loadFailed = false;
 }
 
 function toProfile(row: WorldAirportRow): AirportProfile {
