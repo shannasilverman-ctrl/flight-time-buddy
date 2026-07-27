@@ -9,6 +9,28 @@ was measured, not estimated.
 
 ---
 
+## Unmerged branch: `overnight/merge-planner-modes`
+
+Implements the first P1 item below ("Delete the Quick/Detailed toggle") —
+merges QuickPlanner + DetailedPlanner + the mode toggle into one Planner over
+DetailedInput, with the four always-relevant questions (when, where, vibe,
+transport) always visible and everything else (bags, security, kids,
+accessibility) behind a collapsed "More details" disclosure. `npx tsc --noEmit`,
+`npm test` (216/216), and `npm run build` all pass on that branch. It is
+**not merged** because it materially restructures the primary flow and this
+session has no browser to check actual rendering, spacing, or touch targets —
+per the guardrails below. A human should look at it in a browser (or a future
+session with visual-verification ability should) before merging to `main`.
+Do not redo this item; open the branch and review it instead. The commit
+message on the branch has the full rationale.
+
+Leaves the *second* P1 item ("move the nine form sections behind post-result
+chips") unchecked and undone — that's a distinct, larger follow-on (chips +
+a live-updating sheet AFTER the result) and shouldn't be started until the
+above is reviewed.
+
+---
+
 ## P0 — from the user's 26 Jul phone review (ranked)
 
 - [x] Transport mode must change the plan (time + variance). Shipped.
