@@ -125,9 +125,9 @@ say so plainly in the commit message rather than asserting success.
       **Never animate the seconds** — WCAG 2.2 SC 2.2.2 exposure, and it exposes
       timer drift a static swap would hide.
 
-- [ ] **Self-correcting timer.** Never decrement; derive from an absolute target
-      and re-align to the second boundary:
-      `setTimeout(tick, 1000 - (Date.now() % 1000))`.
+- [x] **Self-correcting timer.** Done alongside the hierarchy inversion —
+      `useCountdown` derives from the absolute target every tick and re-aligns
+      to the boundary with `interval - (Date.now() % interval)`.
 
 ---
 
@@ -186,3 +186,4 @@ say so plainly in the commit message rather than asserting success.
 - [x] Identity: The Dial, with optical size variants
 - [x] Result hierarchy inverted — the countdown is the hero, the clock time is
       the caption; seconds only render inside the final stretch
+- [x] Self-correcting, boundary-aligned timer
