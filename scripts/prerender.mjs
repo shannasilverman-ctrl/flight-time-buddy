@@ -97,6 +97,49 @@ footer{margin-top:3rem;padding-top:1.5rem;border-top:1px solid var(--line);color
 .grid a{display:block;padding:.6rem .75rem;background:var(--card);border:1px solid var(--line);border-radius:.6rem;text-decoration:none}
 `;
 
+
+/**
+ * Confine the SEO stylesheet to the SEO snapshot.
+ *
+ * This CSS is written for the standalone airport pages, where it is the whole
+ * stylesheet and global rules are correct. Injecting it verbatim into the SPA
+ * shell was not: it is appended AFTER the app's stylesheet, so for equal
+ * specificity it WINS, and it redefines names the app relies on.
+ *
+ * The damage was real and invisible in the source. `.grid` is a Tailwind
+ * utility; this file redefined it as
+ * `grid-template-columns:repeat(auto-fill,minmax(9rem,1fr))`, which at phone
+ * width resolves to two ~154px columns. So the date and time fields — moved to
+ * a single stacked column precisely because they OVERLAPPED on a real iPhone —
+ * were silently forced back side by side in production. The component said one
+ * column, the browser did two, and every local check passed because the dev
+ * server never runs the prerender.
+ *
+ * `.card`, `:root` (including --muted, which the Tailwind tokens read), `body`,
+ * and the bare `table`/`ul`/`li`/`footer` selectors leaked the same way.
+ *
+ * Scoping is done here rather than by hand-editing CSS so the standalone pages
+ * keep the unscoped version they need.
+ */
+function scopeCss(css, scope) {
+  return css.replace(/(^|\})([^{}@]+)\{/g, (match, close, selectors) => {
+    const scoped = selectors
+      .split(',')
+      .map((sel) => {
+        const s = sel.trim();
+        if (!s) return s;
+        // :root and body describe the page in the standalone case; inside the
+        // shell they describe the snapshot container itself.
+        if (s === ':root' || s === 'body' || s === 'html') return scope;
+        if (s === '*') return `${scope} *`;
+        return `${scope} ${s}`;
+      })
+      .filter(Boolean)
+      .join(',');
+    return `${close}${scoped}{`;
+  });
+}
+
 function page({ title, description, canonical, body, jsonLd }) {
   return `<!doctype html>
 <html lang="en">
@@ -302,8 +345,25 @@ function run() {
   const content = `<div class="wrap" id="seo-content">${landingContent()}</div>`;
   html = html.replace(
     '<div id="root"></div>',
-    `<div id="root">${content}</div>\n<style>${CSS}\n#root:has(#seo-content){display:block}</style>`,
+    `<div id="root">${content}</div>\n<style>${scopeCss(CSS, '#seo-content')}\n#root:has(#seo-content){display:block}</style>`,
   );
+  /*
+   * Guard: nothing in the injected sheet may match outside the snapshot.
+   *
+   * This leak was invisible for weeks — the dev server never runs prerender, so
+   * every local check passed while production quietly overrode .grid, .card and
+   * the :root tokens. A build that reintroduces a global rule should fail here
+   * rather than ship.
+   */
+  const injected = html.slice(html.indexOf('<style>'), html.lastIndexOf('</style>'));
+  const leaked = [...injected.matchAll(/(^|\}|>)\s*([^{}@>]+)\{/g)]
+    .map((m) => m[2].trim())
+    .filter((sel) => sel && !sel.startsWith('#') && !sel.startsWith('@'));
+  if (leaked.length) {
+    console.error('prerender: SEO CSS would leak into the app:', leaked.slice(0, 8));
+    process.exit(1);
+  }
+
   writeFileSync(indexPath, html);
 
   // 2. One content page per airport.
