@@ -1,0 +1,186 @@
+# Backlog
+
+Ranked. Work top-down. Each item is self-contained — read the linked files
+before starting.
+
+Everything here came out of research that measured the live site and the
+engine rather than guessing. Where a finding has a number attached, that number
+was measured, not estimated.
+
+---
+
+## How to work this list
+
+1. Take the highest-ranked **unchecked** item.
+2. Implement it fully. Partial work is worse than none — it leaves the app in a
+   state nobody understands.
+3. `npm test` and `npx tsc --noEmit` must pass. `npm run build` must succeed.
+4. Commit with a message explaining **why**, not just what.
+5. Push to `main`. Cloudflare Pages auto-deploys — a push IS a production
+   deploy. Treat it accordingly.
+6. Tick the box here and commit that too, so the next run doesn't repeat it.
+
+**Never** claim something works without evidence. If you cannot verify a change,
+say so plainly in the commit message rather than asserting success.
+
+---
+
+## P0 — Correctness and trust
+
+- [ ] **Invert the result hierarchy.** The live countdown renders at 18px in a
+      corner while a static clock time gets 52px. The countdown is the only
+      thing that moves and the only reason to keep the tab open; the clock time
+      is what you write down. Swap them: `LEAVE IN / 1h 47m` at ~80px as the
+      hero, `that's 8:15 PM` at ~21px beneath. Files: `src/components/Countdown.tsx`,
+      `src/components/TimelineView.tsx`.
+
+- [ ] **Round the headline to 5 minutes unless the estimate is genuinely tight.**
+      Precision is read as a confidence claim (Jerez-Fernandez et al.,
+      *Psychological Science* 2014 — observers infer credibility from
+      significant digits). Our spread is often ±18 min, so "8:47" overstates
+      what we know. Round to 5 when the risk band is wide; keep minute
+      precision only when it is narrow. File: `src/lib/engine/risk.ts` exposes
+      the spread already.
+
+- [ ] **Add a capped ±10 minute nudge to the leave-by time.** Dietvorst,
+      Simmons & Massey (*Management Science* 2018): willingness to use an
+      algorithm rose from **32% → 76%** when people could adjust it slightly,
+      and capping the adjustment at ±2 min performed as well as ±10 (68% vs
+      71%). People want *some* control, not more. It also improves accuracy vs
+      letting them freewheel. Persist the nudge per trip.
+
+- [ ] **Surface the binding constraint prominently.** The engine already
+      computes `binding` ('bag-drop' | 'boarding'). "Your bag drop closes at
+      1:45 — that's what sets this time" is actionable in a way a bare number
+      is not.
+
+- [ ] **Add a "how we got this" receipts panel.** A subtraction ledger reading
+      downward: departure, minus boarding, minus security + gate walk, minus
+      drive, equals leave-by. Each line carries its source. `airlines.ts`
+      already stores a source URL per carrier — surface it.
+
+---
+
+## P1 — Flow
+
+- [ ] **Delete the Quick/Detailed toggle.** Measured: both modes return
+      **byte-identical answers** for the same facts, with and without checked
+      bags. The toggle is not a feature — it asks the user to predict how much
+      precision they need before they have seen anything. `switchMode` in
+      `App.tsx` already carries fields across with a comment admitting the two
+      modes "model different depth, not different trips."
+      Replace with: four questions → answer → refine in place.
+
+- [ ] **Move the nine form sections behind post-result chips.** The detailed
+      form is 3,178px — 3.9 screens. Show an answer from smart defaults, then a
+      single tappable assumptions row ("checked bag · 30 min drive · no
+      parking"). Tapping opens one sheet that live-updates the number above it.
+      Never two levels of disclosure.
+
+- [ ] **Delete the transport-method control.** Measured: it moves the answer by
+      **exactly 0 minutes**. It only changes a step label. Parking is the real
+      question hiding behind it — keep that as a toggle.
+
+- [ ] **Replace the 1–6 buffer slider with the three risk options.** The slider
+      swings **64 minutes** with no grounding, and sliders are the wrong control
+      for values needing precision on touch (NN/g). `riskProfile()` already
+      returns three concrete times with real odds.
+
+- [ ] **Remember more between sessions.** Accessibility needs and mobility pace
+      are worth up to **79 minutes** of accuracy and are currently re-entered
+      every single trip. Add `accessibility`, `hasKids`, `kidsAges`,
+      `knownAirports[]` to `Preferences`. Never remember trip facts (date, time,
+      bags, who's travelling).
+
+---
+
+## P2 — Craft
+
+- [ ] **Self-host a real typeface.** We currently ship `ui-sans-serif` with
+      Inter feature settings (`cv02`, `cv03`…) applied to a font that is not
+      Inter — those declarations are inert. Two subsetted Inter cuts, ~46 KB
+      total. Google Fonts' Inter has `case` and `zero` stripped and literally
+      cannot set a clock correctly; self-host from rsms.me.
+
+- [ ] **Fix the colon.** Inter's default colon sits ~0.107em below the optical
+      centre of lining figures — 8.6px off at an 80px hero. Inter ships
+      `colon.case` behind the `case` feature. Apply
+      `font-feature-settings: "case" 1` alongside `tabular-nums`.
+
+- [ ] **Kill numeric layout shift properly.** `tabular-nums` is necessary but
+      not sufficient: tabular `9:05` is 64px narrower than `10:25` because it
+      has fewer glyphs. `ch` units are also wrong (measured 5.1% off per digit).
+      Use a hidden widest-case ghost in a 1×1 CSS grid.
+
+- [ ] **Add the 20-dot quantile row.** Kay et al., CHI 2016 — quantile dotplots
+      were designed for exactly this problem (a mobile app telling a stressed
+      person when to leave) and reduced estimate variance ~1.15×. The 2018
+      follow-up (n=408) found them best for actual decisions. Caption: "leave at
+      8:15 and you make it in 19 of these 20." `riskProfile()` already produces
+      the odds.
+
+- [ ] **Three animations, no more.** The reveal (~340ms, once, on first compute
+      only). The T-0 crossing (`LEAVE AT` → `LEAVE NOW`, accent floods). The
+      minute digit (≤250ms slide of only the changed digit).
+      **Never animate the seconds** — WCAG 2.2 SC 2.2.2 exposure, and it exposes
+      timer drift a static swap would hide.
+
+- [ ] **Self-correcting timer.** Never decrement; derive from an absolute target
+      and re-align to the second boundary:
+      `setTimeout(tick, 1000 - (Date.now() % 1000))`.
+
+---
+
+## P3 — Reach
+
+- [ ] **Per-airport landing pages for the long tail.** We prerender 35; the
+      dataset now holds 3,271. Generate pages for at least the ~1,154 large
+      airports. This is the main organic discovery channel.
+
+- [ ] **Rewrite the share text as a coordination artefact.** "Meet me, I'm
+      leaving at 8:15" is useful to the *recipient*, which is why it gets sent.
+      Include the leave time, airport, and a compact dot row.
+
+- [ ] **Infer travel time instead of defaulting to 30 minutes.** Calibrated
+      heuristic from 12 measured city→airport pairs: circuity median **1.30**,
+      effective speed **43.7 km/h** against straight-line distance. Multiply by
+      TomTom's published congestion level (US average 19%) and a time-of-day
+      factor. Present a range, never a point — two routing engines disagreed by
+      19% on the same route.
+
+---
+
+## Guardrails
+
+- **Never change the timing model without changing `estimate.test.ts`'s
+  reference oracle too, deliberately, with a cited source.** That friction is
+  the point. The oracle exists because a plausible wrong time is worse than an
+  error.
+- **Never claim a probability we cannot support.** Odds stay coarse — no
+  decimals, no percentages. The floor exists because freeway closures and
+  checkpoint shutdowns are not in the model.
+- **Never present untuned airport data as measured.** 35 airports are
+  hand-tuned; the other 3,236 use size-class defaults and the UI must say
+  "typical times".
+- **Every touch target ≥ 44px.** This was audited and fixed; do not regress it.
+- **The privacy claim must stay literally true.** The only outbound request is
+  the optional flight lookup, and the CSP in `public/_headers` enforces it.
+
+---
+
+## Done
+
+- [x] Two-deadline model (bag drop + gate close, per carrier, earlier governs)
+- [x] Gate close as a real constraint — Delta intl was planning arrival 10 min
+      after the door shut
+- [x] Risk model direction fixed — it previously reported *higher* risk for
+      safer plans
+- [x] Prerendered landing + 35 airport pages (Google saw 72 characters)
+- [x] Flight number lookup via adsbdb (free, keyless, CORS-open)
+- [x] Live countdown with phases, wake lock, visibility recompute
+- [x] Timeline arithmetic reconciles to the headline figure
+- [x] Accessibility: 32 → 22 tab stops, arrow keys, `aria-activedescendant`,
+      focus management, contrast, 44px targets
+- [x] Itinerary paste
+- [x] 35 → 3,271 airports (OurAirports, public domain) with honest tiering
+- [x] Identity: The Dial, with optical size variants
