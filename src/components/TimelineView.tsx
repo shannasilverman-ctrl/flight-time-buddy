@@ -16,6 +16,7 @@ import { useCountdown, useWakeLock } from './Countdown';
 import { formatCountdown } from '@/lib/countdown';
 import { formatClock, downloadIcs } from '@/lib/ics';
 import { shareTimeline, buildShareText, copyText } from '@/lib/share';
+import { urgencyFor, urgencyCopy } from '@/lib/engine/urgency';
 import { cn } from '@/lib/cn';
 
 const ICONS: Record<StepIcon, React.ComponentType<{ className?: string }>> = {
@@ -89,6 +90,19 @@ export function TimelineView({
     return (d: Date) => (on ? floorToFive(d) : d);
   }, [result]);
   const countdown = useCountdown(plan.leaveBy);
+
+  /**
+   * Whether a hard deadline has already passed.
+   *
+   * Keyed off the countdown's own minute value so it re-evaluates on every
+   * tick — a traveller who leaves this screen open while the gate closes must
+   * see it escalate, not sit on a stale "Leave now" from when the page loaded.
+   */
+  const closed = useMemo(
+    () => urgencyCopy(urgencyFor(plan, new Date())),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [plan, countdown.minutesUntil],
+  );
   const urgent = countdown.phase === 'now' || countdown.phase === 'late';
   useWakeLock(countdown.phase === 'imminent' || countdown.phase === 'now');
   /** False when we fell back to the conservative default carrier. */
@@ -193,14 +207,24 @@ export function TimelineView({
                 hierarchy exactly inverted. The clock time is what you write
                 down; the countdown is what you actually watch. */}
             <h2 className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
-              {countdown.phase === 'late'
+              {closed
+                ? 'Do not set off yet'
+                : countdown.phase === 'late'
                 ? 'You should have left'
                 : countdown.phase === 'now'
                   ? 'Time to go'
                   : 'Leave in'}
             </h2>
 
-            {countdown.phase === 'now' || countdown.phase === 'late' ? (
+            {closed ? (
+              /*
+                A closed gate is not a reason to hurry — it is a reason to
+                stop. Telling this traveller to "Leave now", as every late
+                state used to, sends them across town for a flight that has
+                already gone, and we caused that wasted journey.
+              */
+              <p className="mt-1 font-bold text-danger text-hero">{closed.title}</p>
+            ) : countdown.phase === 'now' || countdown.phase === 'late' ? (
               <p className="mt-1 font-bold text-accent text-hero">Leave now</p>
             ) : (
               <p className="tnum mt-1 font-bold text-primary text-hero">
@@ -209,9 +233,11 @@ export function TimelineView({
             )}
 
             <p className="mt-1 text-lg font-medium text-muted-foreground">
-              {countdown.phase === 'now' || countdown.phase === 'late'
-                ? `You planned to leave at ${formatClock(shown.at)}`
-                : `that's ${formatClock(shown.at)}`}
+              {closed
+                ? closed.detail
+                : countdown.phase === 'now' || countdown.phase === 'late'
+                  ? `You planned to leave at ${formatClock(shown.at)}`
+                  : `that's ${formatClock(shown.at)}`}
             </p>
             {/* A 12:30 AM flight means leaving the previous evening. Burying
                 that under a header showing the FLIGHT's date is a 24-hour

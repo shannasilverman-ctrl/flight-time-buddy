@@ -31,6 +31,7 @@ import {
   type VibeId,
 } from '@/lib/vibes';
 import { consumeShare, clearShareUrl } from '@/lib/shareTarget';
+import { urgencyFor, urgencyCopy } from '@/lib/engine/urgency';
 import { TimelineView } from '@/components/TimelineView';
 import { SavedTrips } from '@/components/SavedTrips';
 import { cn } from '@/lib/cn';
@@ -233,10 +234,22 @@ export default function App() {
    * screen-reader users were told nothing at all.
    */
   const focusResult = useCallback((r: TimelineResult) => {
+    /*
+     * The announcement has to agree with the screen.
+     *
+     * "Your plan is ready. Leave by 12:17." was announced even when the gate
+     * had already closed, directly above a heading reading "This flight has
+     * gone". A sighted user sees the contradiction and trusts the heading; a
+     * screen-reader user hears only this line and is told to leave for a
+     * flight that no longer exists.
+     */
+    const closed = urgencyCopy(urgencyFor(r, new Date()));
     setAnnouncement(
       Number.isNaN(r.leaveBy.getTime())
         ? 'That date and time could not be read. Check your entry.'
-        : `Your plan is ready. Leave by ${r.leaveBy.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`,
+        : closed
+          ? `${closed.title}. ${closed.detail}`
+          : `Your plan is ready. Leave by ${r.leaveBy.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`,
     );
     window.scrollTo({ top: 0 });
     requestAnimationFrame(() => mainRef.current?.focus());
