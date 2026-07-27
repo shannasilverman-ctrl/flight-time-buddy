@@ -26,11 +26,22 @@ import { cn } from '@/lib/cn';
 export function Disclosure({
   title,
   hint,
+  summary,
   defaultOpen = false,
   children,
 }: {
   title: string;
   hint?: string;
+  /**
+   * What the panel currently HOLDS, shown when collapsed.
+   *
+   * A collapsed "Travelling with kids" holding two children and a stroller —
+   * values worth a measured 32 minutes of leave-by — rendered byte-identically
+   * to the empty state. The comment above already forbids hiding a field that
+   * is silently altering the answer; this is how a folded panel keeps that
+   * promise: the values stay visible even when the questions do not.
+   */
+  summary?: string | null;
   defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
@@ -69,7 +80,9 @@ export function Disclosure({
       >
         <span className="min-w-0">
           <span className="block text-base font-semibold text-foreground">{title}</span>
-          {hint ? (
+          {!open && summary ? (
+            <span className="mt-0.5 block text-sm font-medium text-primary">{summary}</span>
+          ) : hint ? (
             <span className="mt-0.5 block text-sm text-muted-foreground">{hint}</span>
           ) : null}
         </span>

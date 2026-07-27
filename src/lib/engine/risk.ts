@@ -214,17 +214,35 @@ function erfc(x: number): number {
  * Always a noun phrase, so callers can append context ("… of rushing") without
  * producing broken English.
  */
-export function describeRisk(p: number): string {
-  if (p >= 0.3) return 'worse than 1 in 3';
-  if (p >= 0.17) return 'about 1 in 3';
-  if (p >= 0.11) return 'about 1 in 6';
-  if (p >= 0.07) return 'about 1 in 9';
-  if (p >= 0.045) return 'about 1 in 14';
-  if (p >= 0.025) return 'about 1 in 22';
-  if (p >= 0.012) return 'about 1 in 40';
+/**
+ * The single bucket both framings must read from.
+ *
+ * The odds phrase and the quantile dotplot used to be computed independently
+ * from the raw probability, with different rounding philosophies — the phrase
+ * bucketed to a pessimistic bound, the dotplot floored (1-p)*20. So the same
+ * option was described two ways on the same screen: "about 1 in 14" sitting two
+ * lines above "you make it in 19 of these 20", odds 30% apart. At p=0.005 the
+ * gap reached 75%. Neither was wrong on its own; together they told a traveller
+ * the app cannot count.
+ *
+ * `p` here is the bucket's OWN stated odds, not the input, so anything derived
+ * from it agrees with the words by construction.
+ */
+export function riskBucket(p: number): { phrase: string; p: number } {
+  if (p >= 0.3) return { phrase: 'worse than 1 in 3', p: 1 / 3 };
+  if (p >= 0.17) return { phrase: 'about 1 in 3', p: 1 / 3 };
+  if (p >= 0.11) return { phrase: 'about 1 in 6', p: 1 / 6 };
+  if (p >= 0.07) return { phrase: 'about 1 in 9', p: 1 / 9 };
+  if (p >= 0.045) return { phrase: 'about 1 in 14', p: 1 / 14 };
+  if (p >= 0.025) return { phrase: 'about 1 in 22', p: 1 / 22 };
+  if (p >= 0.012) return { phrase: 'about 1 in 40', p: 1 / 40 };
   // The floor in riskForSlack lands here. We claim no better, because the
   // events that actually strand people are not in this model at all.
-  return 'under 1 in 80';
+  return { phrase: 'under 1 in 80', p: 1 / 80 };
+}
+
+export function describeRisk(p: number): string {
+  return riskBucket(p).phrase;
 }
 
 export const QUANTILE_DOT_COUNT = 20;
@@ -243,8 +261,33 @@ export const QUANTILE_DOT_COUNT = 20;
  * the model does not have. The risk floor of 0.012 floors to 19/20, never 20/20.
  */
 export function quantileMakeCount(risk: number): number {
-  const count = Math.floor((1 - risk) * QUANTILE_DOT_COUNT);
-  return Math.max(0, Math.min(QUANTILE_DOT_COUNT, count));
+  /*
+   * Rounded from the BUCKET, not the raw probability, so the dots and the words
+   * cannot disagree. Twenty dots still cannot express 1-in-80 — at that end the
+   * plot correctly shows all twenty, and the caption carries the precise phrase
+   * so the reader is never left inferring odds by counting.
+   */
+  const bucket = riskBucket(risk);
+
+  /*
+   * The top bucket is OPEN-ENDED, so it uses the real probability.
+   *
+   * "worse than 1 in 3" covers everything from 0.30 to 0.50. Reading it as
+   * exactly 1/3 turned a coin-flip into 13 of 20 — a materially optimistic
+   * picture of the worst case this app can produce. The existing test
+   * "never claims a perfect score even at the risk ceiling" caught it.
+   */
+  const p = bucket.phrase.startsWith('worse') ? Math.max(risk, bucket.p) : bucket.p;
+  const lateDots = Math.round(p * QUANTILE_DOT_COUNT);
+
+  /*
+   * Never all twenty. The lowest bucket rounds to zero late dots, which would
+   * draw a guarantee — and the events that actually strand travellers are not
+   * in this model at all, so a perfect score is the one reading the data can
+   * never support.
+   */
+  const count = QUANTILE_DOT_COUNT - lateDots;
+  return Math.max(0, Math.min(QUANTILE_DOT_COUNT - 1, count));
 }
 
 function option(

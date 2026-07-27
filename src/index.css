@@ -27,9 +27,12 @@
      * This is drawn from the logo's minute hand, darkened until it clears
      * 4.5:1 on paper for text use.
      */
-    --primary: 10 70% 47%;
+    --primary: 10 72% 42%;
     --primary-foreground: 40 50% 99%;
-    --primary-soft: 14 78% 93%;
+    /* Lightened with --primary darkened: the selected vibe title measured
+       3.97:1 on this tint at 15px/600 — under the 4.5:1 AA floor. The pair now
+       clears it with margin, and the darker primary still passes on white. */
+    --primary-soft: 14 80% 95%;
 
     /* The bright coral is reserved for NOW — urgency, never chrome. */
     --accent: 13 100% 66%;

@@ -338,7 +338,7 @@ export function DetailedPlanner({
         title="How much breathing room?"
         description="Sets your cushion only. Everything else below stays exactly as you set it."
       >
-        <VibePicker value={vibe} onChange={onVibe} />
+        <VibePicker value={vibe} onChange={onVibe} showsPanelNotes />
       </Section>
 
       <Section
@@ -481,6 +481,11 @@ export function DetailedPlanner({
       <Disclosure
         title="Security"
         hint="PreCheck, Global Entry or CLEAR — worth 15 minutes."
+        summary={[
+          travelPreferences.hasPreCheck && 'PreCheck',
+          travelPreferences.hasGlobalEntry && 'Global Entry',
+          travelPreferences.hasClearPass && 'CLEAR',
+        ].filter(Boolean).join(' · ') || null}
         defaultOpen={
           travelPreferences.hasPreCheck ||
           travelPreferences.hasGlobalEntry ||
@@ -507,6 +512,11 @@ export function DetailedPlanner({
       <Disclosure
         title="This airport"
         hint="How well you know it changes the walk to the gate."
+        summary={
+          tripDetails.airportFamiliarity === 'first_time' ? 'First time here'
+          : tripDetails.airportFamiliarity === 'frequent' ? 'Know it well'
+          : null
+        }
         defaultOpen={tripDetails.airportFamiliarity !== 'occasional'}
       >
         <Field label="How well do you know it?">
@@ -526,6 +536,16 @@ export function DetailedPlanner({
       <Disclosure
         title="Travelling with kids"
         hint="Strollers, car seats and the pace kids actually move at."
+        summary={
+          tripDetails.travelingWithKids
+            ? [
+                `${tripDetails.numberOfKids} ${tripDetails.numberOfKids === 1 ? 'child' : 'children'}`,
+                tripDetails.hasStroller && 'stroller',
+                (tripDetails.carSeatCount ?? 0) > 0 &&
+                  `${tripDetails.carSeatCount} car seat${(tripDetails.carSeatCount ?? 0) > 1 ? 's' : ''}`,
+              ].filter(Boolean).join(' · ')
+            : null
+        }
         /* The vibe reveals these questions; it does not answer them. */
         defaultOpen={tripDetails.travelingWithKids || opensSection(vibe) === 'kids'}
       >
@@ -594,6 +614,15 @@ export function DetailedPlanner({
       <Disclosure
         title="Accessibility"
         hint="We'll build in the time these actually take."
+        summary={
+          tripDetails.accessibilityNeeds.enabled
+            ? [
+                tripDetails.accessibilityNeeds.wheelchairAssistance !== 'none' && 'wheelchair',
+                tripDetails.accessibilityNeeds.mobilityPace !== 'standard' && 'extra time',
+                tripDetails.accessibilityNeeds.serviceAnimal && 'service animal',
+              ].filter(Boolean).join(' · ') || 'Needs noted'
+            : null
+        }
         defaultOpen={
           tripDetails.accessibilityNeeds.enabled || opensSection(vibe) === 'accessibility'
         }

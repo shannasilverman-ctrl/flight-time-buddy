@@ -37,6 +37,14 @@ export interface Vibe {
   emoji: string;
   title: string;
   blurb: string;
+  /**
+   * Appended to the blurb in DETAILED mode only. "Opens the kids questions
+   * below" was being shown in Quick mode, which contains no kids questions —
+   * the card promised a reveal that never happened, verified by clicking it
+   * (scrollHeight delta 0). A promise about the UI must only render where the
+   * UI can keep it.
+   */
+  detailOnlyNote?: string;
   /** Quick mode has a single knob; this is where each vibe lands on it. */
   bufferLevel: BufferLevel;
   travelStyle: TravelStyle;
@@ -79,7 +87,8 @@ export const VIBES: Vibe[] = [
     id: 'kids',
     emoji: '🧸',
     title: 'Doing this with kids',
-    blurb: 'Extra cushion for the pace kids actually move at. Opens the kids questions below.',
+    blurb: 'Extra cushion for the pace kids actually move at.',
+    detailOnlyNote: 'Opens the kids questions below.',
     bufferLevel: 5,
     travelStyle: 'conservative',
   },
@@ -87,7 +96,8 @@ export const VIBES: Vibe[] = [
     id: 'slow',
     emoji: '🌿',
     title: 'Taking it slow',
-    blurb: 'Extra cushion and no rushing. Opens the accessibility questions below.',
+    blurb: 'Extra cushion and no rushing.',
+    detailOnlyNote: 'Opens the accessibility questions below.',
     bufferLevel: 5,
     travelStyle: 'conservative',
   },

@@ -136,22 +136,31 @@ export function AirportPicker({
           role="listbox"
           className="card-lift absolute z-30 mt-2 max-h-72 w-full overflow-auto p-1.5"
         >
+          {/*
+            Each option IS the interactive element — no nested button.
+
+            role="option" forbids interactive descendants: the combobox drives
+            selection via aria-activedescendant, and a focusable child inside an
+            option gives assistive tech two contradictory answers about where
+            interaction lives. onMouseDown (not click) so the choice lands
+            before the input's blur closes the list.
+          */}
           {results.map((p, i) => (
             <li
               key={p.iata}
               id={`airport-opt-${p.iata}`}
               role="option"
               aria-selected={i === highlight}
+              onMouseEnter={() => setHighlight(i)}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                choose(p);
+              }}
+              className={cn(
+                'flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors',
+                i === highlight ? 'bg-muted' : 'hover:bg-muted',
+              )}
             >
-              <button
-                type="button"
-                onMouseEnter={() => setHighlight(i)}
-                onClick={() => choose(p)}
-                className={cn(
-                  'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors',
-                  i === highlight ? 'bg-muted' : 'hover:bg-muted',
-                )}
-              >
                 <span className="tnum w-10 shrink-0 text-sm font-bold text-primary">
                   {p.iata}
                 </span>
@@ -168,7 +177,6 @@ export function AirportPicker({
                     busy
                   </span>
                 ) : null}
-              </button>
             </li>
           ))}
         </ul>
