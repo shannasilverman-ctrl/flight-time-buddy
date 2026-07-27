@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { countdownFor, formatCountdown, tickIntervalMs, HERO_WIDTH_GHOSTS } from './countdown';
+import {
+  countdownFor, formatCountdown, formatCountdownParts, tickIntervalMs, HERO_WIDTH_GHOSTS,
+} from './countdown';
 
 const at = (minutesFromNow: number, now = new Date(2026, 7, 14, 12, 0, 0)) => ({
   leaveBy: new Date(now.getTime() + minutesFromNow * 60000),
@@ -64,6 +66,45 @@ describe('formatCountdown', () => {
     const now = new Date(2026, 7, 14, 12, 0, 0);
     const c = countdownFor(new Date(now.getTime() + (5 * 60 + 3) * 1000), now);
     expect(formatCountdown(c)).toBe('5m 03s');
+  });
+});
+
+describe('formatCountdownParts', () => {
+  // The parts exist so TimelineView can animate only the minute digit
+  // (.animate-digit-in) and never the seconds. That split must never change
+  // what's actually on screen — concatenating the parts back together has
+  // to reproduce formatCountdown's own string exactly, for every shape it
+  // can produce.
+  it('concatenates back to exactly what formatCountdown produces', () => {
+    const now = new Date(2026, 7, 14, 12, 0, 0);
+    for (let secs = 0; secs <= 99 * 3600 + 59 * 60 + 59; secs += 37) {
+      const c = countdownFor(new Date(now.getTime() + secs * 1000), now);
+      const p = formatCountdownParts(c);
+      const joined = `${p.hoursPrefix}${p.minutesText}${p.minutesSuffix}${p.secondsText}`;
+      expect(joined, `${secs}s remaining`).toBe(formatCountdown(c));
+    }
+  });
+
+  it('never puts seconds in the part that animates', () => {
+    const now = new Date(2026, 7, 14, 12, 0, 0);
+    for (let secs = 0; secs <= 3600; secs += 5) {
+      const p = formatCountdownParts(countdownFor(new Date(now.getTime() + secs * 1000), now));
+      expect(p.minutesText).not.toMatch(/s/);
+    }
+  });
+
+  it('isolates the minute number on its own with no unit attached', () => {
+    const now = new Date(2026, 7, 14, 12, 0, 0);
+    expect(formatCountdownParts(countdownFor(new Date(now.getTime() + 47 * 60000), now)))
+      .toEqual({ hoursPrefix: '', minutesText: '47', minutesSuffix: 'm', secondsText: '' });
+    expect(formatCountdownParts(
+      countdownFor(new Date(now.getTime() + (2 * 3600 + 14 * 60) * 1000), now),
+    )).toEqual({ hoursPrefix: '2h ', minutesText: '14', minutesSuffix: 'm', secondsText: '' });
+    expect(formatCountdownParts(
+      countdownFor(new Date(now.getTime() + (5 * 60 + 3) * 1000), now),
+    )).toEqual({ hoursPrefix: '', minutesText: '5', minutesSuffix: 'm', secondsText: ' 03s' });
+    expect(formatCountdownParts(countdownFor(new Date(now.getTime() + 42 * 1000), now)))
+      .toEqual({ hoursPrefix: '', minutesText: '', minutesSuffix: '', secondsText: '42s' });
   });
 });
 

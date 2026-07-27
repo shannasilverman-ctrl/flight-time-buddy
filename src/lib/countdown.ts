@@ -71,6 +71,54 @@ export function countdownFor(leaveBy: Date, now: Date): CountdownState {
 }
 
 /**
+ * The hero string split at the one seam that animates.
+ *
+ * The minute number is the thing a traveller re-reads on every glance, so
+ * it is the only part the UI slides in when it changes (`.animate-digit-in`
+ * in TimelineView, keyed on `minutesText` so React only replays the
+ * animation when the value itself changes, not on every tick). Everything
+ * else — the hour prefix, the "m"/"s" units, and critically the seconds —
+ * stays plain interpolated text with no animation class attached. Seconds in
+ * particular must never animate: WCAG 2.2 SC 2.2.2 flags repeating motion
+ * like that, and animating a number that ticks once a second would also
+ * paper over the exact timer drift a static swap makes visible.
+ */
+export interface CountdownParts {
+  /** "2h " when hours are shown, else "". Never animated. */
+  hoursPrefix: string;
+  /** The minute number as shown — "14", "47", "7", or "" when only seconds
+   * are on screen. The one thing that animates. */
+  minutesText: string;
+  /** "m" when `minutesText` is non-empty, else "". Never animated. */
+  minutesSuffix: string;
+  /** " 41s", "41s", or "" when hours are shown. Never animated. */
+  secondsText: string;
+}
+
+export function formatCountdownParts(c: CountdownState): CountdownParts {
+  if (c.hours > 0) {
+    return {
+      hoursPrefix: `${c.hours}h `,
+      minutesText: String(c.minutes).padStart(2, '0'),
+      minutesSuffix: 'm',
+      secondsText: '',
+    };
+  }
+  if (c.phase === 'imminent' || c.minutes === 0) {
+    if (c.minutes > 0) {
+      return {
+        hoursPrefix: '',
+        minutesText: String(c.minutes),
+        minutesSuffix: 'm',
+        secondsText: ` ${String(c.seconds).padStart(2, '0')}s`,
+      };
+    }
+    return { hoursPrefix: '', minutesText: '', minutesSuffix: '', secondsText: `${c.seconds}s` };
+  }
+  return { hoursPrefix: '', minutesText: String(c.minutes), minutesSuffix: 'm', secondsText: '' };
+}
+
+/**
  * "2h 14m" / "47m" / "7m 41s"
  *
  * Seconds appear only inside the final stretch. Flighty shows minutes rather
@@ -79,13 +127,8 @@ export function countdownFor(leaveBy: Date, now: Date): CountdownState {
  * on until the last few minutes.
  */
 export function formatCountdown(c: CountdownState): string {
-  if (c.hours > 0) return `${c.hours}h ${String(c.minutes).padStart(2, '0')}m`;
-  if (c.phase === 'imminent' || c.minutes === 0) {
-    return c.minutes > 0
-      ? `${c.minutes}m ${String(c.seconds).padStart(2, '0')}s`
-      : `${c.seconds}s`;
-  }
-  return `${c.minutes}m`;
+  const p = formatCountdownParts(c);
+  return `${p.hoursPrefix}${p.minutesText}${p.minutesSuffix}${p.secondsText}`;
 }
 
 /**

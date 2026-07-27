@@ -14,7 +14,7 @@ import {
   quantileMakeCount, QUANTILE_DOT_COUNT,
 } from '@/lib/engine/risk';
 import { useCountdown, useWakeLock } from './Countdown';
-import { formatCountdown, HERO_WIDTH_GHOSTS } from '@/lib/countdown';
+import { formatCountdownParts, HERO_WIDTH_GHOSTS } from '@/lib/countdown';
 import { formatClock, downloadIcs } from '@/lib/ics';
 import { shareTimeline, buildShareText, copyText } from '@/lib/share';
 import { urgencyFor, urgencyCopy } from '@/lib/engine/urgency';
@@ -102,6 +102,7 @@ export function TimelineView({
     return (d: Date) => (on ? floorToFive(d) : d);
   }, [result]);
   const countdown = useCountdown(plan.leaveBy);
+  const heroParts = useMemo(() => formatCountdownParts(countdown), [countdown]);
 
   /**
    * Whether a hard deadline has already passed.
@@ -237,10 +238,21 @@ export function TimelineView({
                 stop. Telling this traveller to "Leave now", as every late
                 state used to, sends them across town for a flight that has
                 already gone, and we caused that wasted journey.
+
+                No .animate-flood here: that animation is specifically the
+                accent flooding in for the LEAVE NOW crossing below. A closed
+                deadline is a different, terminal state with its own colour
+                (danger, not accent) — reusing the accent flood behind
+                danger text would just look like a colour clash.
               */
               <p className="mt-1 font-bold text-danger text-hero">{closed.title}</p>
             ) : countdown.phase === 'now' || countdown.phase === 'late' ? (
-              <p className="mt-1 font-bold text-accent text-hero">Leave now</p>
+              // This <p> only exists once the phase reaches now/late —
+              // mounting it IS the T-0 crossing, so the accent flooding in
+              // behind the text plays exactly once, right when it matters.
+              <p className="animate-flood -mx-1 mt-1 inline-block rounded-lg px-1 font-bold text-accent text-hero">
+                Leave now
+              </p>
             ) : (
               // Stacked 1x1 grid so the widest possible reading reserves the
               // width up front — see HERO_WIDTH_GHOSTS. Without this, ticking
@@ -252,7 +264,20 @@ export function TimelineView({
                     {ghost}
                   </span>
                 ))}
-                <span className="[grid-area:1/1]">{formatCountdown(countdown)}</span>
+                <span className="[grid-area:1/1]">
+                  {heroParts.hoursPrefix}
+                  {heroParts.minutesText ? (
+                    // Keyed on the value itself: React only remounts (and
+                    // therefore only replays .animate-digit-in) when the
+                    // minute actually changes, never on a same-minute
+                    // per-second tick.
+                    <span key={heroParts.minutesText} className="animate-digit-in inline-block">
+                      {heroParts.minutesText}
+                    </span>
+                  ) : null}
+                  {heroParts.minutesSuffix}
+                  {heroParts.secondsText}
+                </span>
               </p>
             )}
 

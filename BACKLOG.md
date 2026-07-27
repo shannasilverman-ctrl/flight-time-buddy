@@ -214,11 +214,28 @@ say so plainly in the commit message rather than asserting success.
       off the recommended option. Dots are `aria-hidden`; the count lives in
       the caption text for anyone on a screen reader.
 
-- [ ] **Three animations, no more.** The reveal (~340ms, once, on first compute
+- [x] **Three animations, no more.** The reveal (~340ms, once, on first compute
       only). The T-0 crossing (`LEAVE AT` → `LEAVE NOW`, accent floods). The
       minute digit (≤250ms slide of only the changed digit).
       **Never animate the seconds** — WCAG 2.2 SC 2.2.2 exposure, and it exposes
       timer drift a static swap would hide.
+      Shipped: `.animate-rise` retimed to 340ms (was 0.45s, untested,
+      arbitrary). Added `.animate-flood` (480ms, background-only, no
+      transform) on the "Leave now" paragraph — that element only mounts at
+      the exact phase crossing (see the existing ternary in
+      `TimelineView.tsx`), so mounting IS the trigger, the same trick
+      `.animate-rise` already used. Added `formatCountdownParts()` in
+      `countdown.ts` (oracle-tested against `formatCountdown`'s own output
+      for every value up to the 99h bound) so the minute number renders in
+      its own `<span key={minutesText}>` — React only remounts, and
+      therefore only replays `.animate-digit-in` (200ms), when the minute
+      value itself changes, never on a same-minute per-second tick. Seconds
+      render as plain interpolated text with no animation class anywhere in
+      the tree — structurally incapable of animating, not just currently
+      not animated. `npx tsc --noEmit`, `npm test` (222/222), `npm run
+      build` all clean. No browser this session — cannot confirm the flood
+      timing or digit slide actually look right, only that the markup,
+      classes, and underlying string output are correct.
 
 - [x] **Self-correcting timer.** Done alongside the hierarchy inversion —
       `useCountdown` derives from the absolute target every tick and re-aligns
