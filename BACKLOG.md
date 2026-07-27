@@ -12,10 +12,10 @@ was measured, not estimated.
 ## P0 — from the user's 26 Jul phone review (ranked)
 
 - [x] Transport mode must change the plan (time + variance). Shipped.
-- [ ] **Bags as counts, not a category.** N personal + N carry-on + N checked,
+- [x] **Bags as counts, not a category.** N personal + N carry-on + N checked,
       because two checked bags is not one checked bag at the counter. Today
       it's a single enum plus a bag count that only applies to "checked".
-- [ ] **PWA Share Target** — register in manifest so Gmail's Share sheet can
+- [x] **PWA Share Target** — register in manifest so Gmail's Share sheet can
       send a confirmation email straight into the parser. This is the honest
       answer to "why aren't you connecting to Gmail": the gmail.readonly scope
       is RESTRICTED and needs a Google CASA security assessment, which is
