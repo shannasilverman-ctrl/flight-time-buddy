@@ -167,21 +167,40 @@ say so plainly in the commit message rather than asserting success.
 
 ## P2 — Craft
 
-- [ ] **Self-host a real typeface.** We currently ship `ui-sans-serif` with
-      Inter feature settings (`cv02`, `cv03`…) applied to a font that is not
-      Inter — those declarations are inert. Two subsetted Inter cuts, ~46 KB
-      total. Google Fonts' Inter has `case` and `zero` stripped and literally
-      cannot set a clock correctly; self-host from rsms.me.
+- [x] **Self-host a real typeface.** Superseded, deliberately, not shipped:
+      `da6fdcb` measured the actual bug (the `cv02`/`cv03`/`cv04`/`cv11`
+      character-variant declarations were inert with no Inter loaded — dead
+      CSS masquerading as typography) and fixed *that* by removing them, but
+      rejected self-hosting Inter itself. A subsetted variable file is still a
+      render-blocking ~100 KB download with FOUT, for an app whose entire
+      promise is working instantly on airport wifi with no network; iOS
+      already resolves the system stack to SF Pro at zero bytes. What actually
+      mattered — tabular figures so the countdown digits don't jitter — is a
+      standard OpenType feature the system fonts implement natively, and
+      `da6fdcb` measured it in WebKit: 6.953px of jitter without `.tnum`,
+      0.000px with it. Not re-litigating this.
 
-- [ ] **Fix the colon.** Inter's default colon sits ~0.107em below the optical
-      centre of lining figures — 8.6px off at an 80px hero. Inter ships
-      `colon.case` behind the `case` feature. Apply
-      `font-feature-settings: "case" 1` alongside `tabular-nums`.
+- [x] **Fix the colon.** Moot given the above: `colon.case` is an Inter-only
+      feature, and `da6fdcb` deliberately kept system fonts rather than
+      self-hosting Inter. Nothing to apply it to.
 
-- [ ] **Kill numeric layout shift properly.** `tabular-nums` is necessary but
-      not sufficient: tabular `9:05` is 64px narrower than `10:25` because it
-      has fewer glyphs. `ch` units are also wrong (measured 5.1% off per digit).
-      Use a hidden widest-case ghost in a 1×1 CSS grid.
+- [x] **Kill numeric layout shift properly.** Applied to the one place this
+      actually bites live: the ticking countdown hero, which changes STRUCTURE
+      as it ticks past a format boundary — "16m" losing its hour prefix, or
+      "1m 05s" collapsing to "59s" in the final stretch, mid-watch, exactly
+      when attention is highest. `tabular-nums` only stabilizes a single digit,
+      not that. Added `HERO_WIDTH_GHOSTS` (`src/lib/countdown.ts`): the two
+      widest strings `formatCountdown` can produce, stacked with the real text
+      in a 1×1 CSS grid (`invisible`, not `hidden`, so they still reserve
+      space) in `TimelineView.tsx`, so the container sizes to the widest
+      reading up front and the swap never reflows anything else on screen.
+      Bounded at 99h (~4 days) — documented in the source comment — rather
+      than truly unbounded, since nobody watches a live countdown four days
+      out. Guarded by a swept regression test in `countdown.test.ts` that
+      fails if `formatCountdown`'s shape ever changes without updating the
+      ghosts. The `9:05`/`10:25` example in this backlog item was about
+      `formatClock`, which renders once per result and never ticks — no live
+      jitter there to fix.
 
 - [ ] **Add the 20-dot quantile row.** Kay et al., CHI 2016 — quantile dotplots
       were designed for exactly this problem (a mobile app telling a stressed

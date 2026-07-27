@@ -13,7 +13,7 @@ import {
   applyNudge, clampNudgeMinutes, maxLaterNudgeMinutes, nudgeRisk, NUDGE_CAP_MIN,
 } from '@/lib/engine/risk';
 import { useCountdown, useWakeLock } from './Countdown';
-import { formatCountdown } from '@/lib/countdown';
+import { formatCountdown, HERO_WIDTH_GHOSTS } from '@/lib/countdown';
 import { formatClock, downloadIcs } from '@/lib/ics';
 import { shareTimeline, buildShareText, copyText } from '@/lib/share';
 import { urgencyFor, urgencyCopy } from '@/lib/engine/urgency';
@@ -227,8 +227,17 @@ export function TimelineView({
             ) : countdown.phase === 'now' || countdown.phase === 'late' ? (
               <p className="mt-1 font-bold text-accent text-hero">Leave now</p>
             ) : (
-              <p className="tnum mt-1 font-bold text-primary text-hero">
-                {formatCountdown(countdown)}
+              // Stacked 1x1 grid so the widest possible reading reserves the
+              // width up front — see HERO_WIDTH_GHOSTS. Without this, ticking
+              // past a format boundary (e.g. "16m" -> "15m 00s") reflows the
+              // hero live, mid-watch.
+              <p className="tnum relative mt-1 grid font-bold text-primary text-hero">
+                {HERO_WIDTH_GHOSTS.map((ghost) => (
+                  <span key={ghost} aria-hidden="true" className="invisible [grid-area:1/1]">
+                    {ghost}
+                  </span>
+                ))}
+                <span className="[grid-area:1/1]">{formatCountdown(countdown)}</span>
               </p>
             )}
 

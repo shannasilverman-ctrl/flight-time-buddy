@@ -98,3 +98,22 @@ export function tickIntervalMs(c: CountdownState): number {
   // Only the final stretch shows seconds, so only it needs a per-second tick.
   return c.phase === 'imminent' || c.phase === 'now' ? 1_000 : 20_000;
 }
+
+/**
+ * Widest strings `formatCountdown` can produce. `tabular-nums` keeps a single
+ * digit from jittering as it changes, but it does nothing about the STRUCTURE
+ * changing — "16m" losing its hour prefix, or "1m 05s" losing its minute
+ * prefix down to "59s" — and those are full-width reflows of the hero, live,
+ * while the traveller is watching. Render both of these stacked with the real
+ * text in a 1x1 CSS grid (`invisible`, not `hidden`, so they still occupy
+ * layout) and the container sizes to the widest one, so the swap never moves
+ * anything else on screen.
+ *
+ * Bounded at 99 hours (~4 days) rather than truly unbounded: nobody opens this
+ * screen four days ahead of a flight and leaves it running, so a jump past
+ * that width is an acceptable, once-ever gap. What these two strings actually
+ * cover are the transitions that DO happen mid-session: hours-shown to
+ * hours-dropped, and minutes-shown to seconds-only in the final stretch —
+ * the second one ticking every second, exactly when attention is highest.
+ */
+export const HERO_WIDTH_GHOSTS = ['99h 59m', '15m 00s'] as const;

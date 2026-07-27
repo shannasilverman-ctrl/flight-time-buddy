@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countdownFor, formatCountdown, tickIntervalMs } from './countdown';
+import { countdownFor, formatCountdown, tickIntervalMs, HERO_WIDTH_GHOSTS } from './countdown';
 
 const at = (minutesFromNow: number, now = new Date(2026, 7, 14, 12, 0, 0)) => ({
   leaveBy: new Date(now.getTime() + minutesFromNow * 60000),
@@ -64,6 +64,21 @@ describe('formatCountdown', () => {
     const now = new Date(2026, 7, 14, 12, 0, 0);
     const c = countdownFor(new Date(now.getTime() + (5 * 60 + 3) * 1000), now);
     expect(formatCountdown(c)).toBe('5m 03s');
+  });
+});
+
+describe('HERO_WIDTH_GHOSTS', () => {
+  it('is never shorter than what formatCountdown actually produces inside the documented 99h bound', () => {
+    // A width-reservation guard, not a phase test: this is what would silently
+    // break if formatCountdown's shape ever changed (padding removed, a unit
+    // added) without updating the ghost strings the hero reserves space for.
+    const now = new Date(2026, 7, 14, 12, 0, 0);
+    const maxGhostLen = Math.max(...HERO_WIDTH_GHOSTS.map((g) => g.length));
+    const boundSeconds = 99 * 3600 + 59 * 60 + 59;
+    for (let secs = 0; secs <= boundSeconds; secs += 37) {
+      const c = countdownFor(new Date(now.getTime() + secs * 1000), now);
+      expect(formatCountdown(c).length, `${secs}s remaining`).toBeLessThanOrEqual(maxGhostLen);
+    }
   });
 });
 
