@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
-  riskProfile, describeRisk, displayLeaveBy, spreadMinutes,
-  applyNudge, clampNudgeMinutes, maxLaterNudgeMinutes, nudgeRisk, NUDGE_CAP_MIN,
+  riskProfile, describeRisk, displayLeaveBy, spreadMinutes, quantileMakeCount,
+  QUANTILE_DOT_COUNT, applyNudge, clampNudgeMinutes, maxLaterNudgeMinutes, nudgeRisk,
+  NUDGE_CAP_MIN,
 } from './risk';
 import { estimateQuick, estimateDetailed } from './estimate';
 import { makeDefaultDetailedInput } from './defaults';
@@ -269,6 +270,35 @@ describe('describeRisk', () => {
     expect(describeRisk(0.3)).toBe('worse than 1 in 3');
     expect(describeRisk(0.2)).toBe('about 1 in 3');   // true 1-in-5, labelled worse
     expect(describeRisk(0.12)).toBe('about 1 in 6');  // true 1-in-8, labelled worse
+  });
+});
+
+describe('quantileMakeCount', () => {
+  it('never exceeds the dot count or goes negative', () => {
+    for (const p of [0, 0.012, 0.05, 0.2, 0.45, 0.5, 1]) {
+      const count = quantileMakeCount(p);
+      expect(count).toBeGreaterThanOrEqual(0);
+      expect(count).toBeLessThanOrEqual(QUANTILE_DOT_COUNT);
+    }
+  });
+
+  it('floors rather than rounds, so it never overstates certainty', () => {
+    // The risk floor of 0.012 -> 19.76 dots. Rounding would claim 20/20,
+    // i.e. zero chance of missing the flight, which the model cannot support.
+    expect(quantileMakeCount(0.012)).toBe(19);
+    expect(quantileMakeCount(0.012)).not.toBe(QUANTILE_DOT_COUNT);
+  });
+
+  it('falls monotonically as risk rises', () => {
+    // Values spread far enough apart that flooring to whole dots can't tie
+    // them — quantizing 20 dots means adjacent risks legitimately can.
+    expect(quantileMakeCount(0.012)).toBeGreaterThan(quantileMakeCount(0.1));
+    expect(quantileMakeCount(0.1)).toBeGreaterThan(quantileMakeCount(0.2));
+    expect(quantileMakeCount(0.2)).toBeGreaterThan(quantileMakeCount(0.45));
+  });
+
+  it('never claims a perfect score even at the risk ceiling', () => {
+    expect(quantileMakeCount(0.5)).toBe(10);
   });
 });
 

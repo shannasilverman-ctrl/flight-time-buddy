@@ -11,6 +11,7 @@ import { buildReceipt } from '@/lib/engine/receipt';
 import {
   riskProfile, describeRisk, hasTighterOption, displayLeaveBy, shouldRound, floorToFive,
   applyNudge, clampNudgeMinutes, maxLaterNudgeMinutes, nudgeRisk, NUDGE_CAP_MIN,
+  quantileMakeCount, QUANTILE_DOT_COUNT,
 } from '@/lib/engine/risk';
 import { useCountdown, useWakeLock } from './Countdown';
 import { formatCountdown, HERO_WIDTH_GHOSTS } from '@/lib/countdown';
@@ -79,6 +80,17 @@ export function TimelineView({
   const plan = useMemo(() => applyNudge(result, nudgeMinutes), [result, nudgeMinutes]);
   const risk = useMemo(() => riskProfile(result), [result]);
   const showTighter = useMemo(() => hasTighterOption(result), [result]);
+  /**
+   * Kay et al. (CHI 2016): a quantile dotplot — "you make it in 19 of these
+   * 20" — communicates the same spread as `describeRisk`'s odds phrase but as
+   * a frequency a reader counts rather than a probability they interpret.
+   * Reads off the RECOMMENDED option specifically, since that is the plan
+   * being shown, not the tighter/safer alternatives beside it.
+   */
+  const recommendedMakeCount = useMemo(
+    () => quantileMakeCount(risk.recommended.risk),
+    [risk],
+  );
   const shown = useMemo(() => displayLeaveBy(plan), [plan]);
   /**
    * The alternatives must be rounded on the same rule as the hero, or the
@@ -392,6 +404,33 @@ export function TimelineView({
                 : 'There is no room to leave later on this one — the plan is already tight. '}
               Estimates of spread, not measured miss rates; nobody publishes those.
             </p>
+            {/* The dotplot restates the same recommended-option odds as a
+                frequency instead of a phrase — decorative, so the count lives
+                in the caption text below it, not in the dots themselves. */}
+            <div className="space-y-1.5 rounded-xl bg-muted/60 px-3.5 py-3">
+              <div className="flex flex-wrap gap-1" aria-hidden="true">
+                {Array.from({ length: QUANTILE_DOT_COUNT }, (_, i) => (
+                  <span
+                    key={i}
+                    className={cn(
+                      'h-2 w-2 rounded-full',
+                      i < recommendedMakeCount ? 'bg-success' : 'bg-danger/50',
+                    )}
+                  />
+                ))}
+              </div>
+              <p className="text-xs leading-snug text-muted-foreground">
+                Leave at{' '}
+                <span className="tnum font-semibold text-foreground">
+                  {formatClock(roundOption(risk.recommended.leaveBy))}
+                </span>{' '}
+                and you make it in{' '}
+                <span className="font-semibold text-foreground">
+                  {recommendedMakeCount} of these {QUANTILE_DOT_COUNT}
+                </span>
+                .
+              </p>
+            </div>
           </div>
 
           {/* The hard deadlines. These are the numbers that actually make

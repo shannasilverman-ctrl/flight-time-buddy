@@ -202,12 +202,17 @@ say so plainly in the commit message rather than asserting success.
       `formatClock`, which renders once per result and never ticks — no live
       jitter there to fix.
 
-- [ ] **Add the 20-dot quantile row.** Kay et al., CHI 2016 — quantile dotplots
+- [x] **Add the 20-dot quantile row.** Kay et al., CHI 2016 — quantile dotplots
       were designed for exactly this problem (a mobile app telling a stressed
       person when to leave) and reduced estimate variance ~1.15×. The 2018
       follow-up (n=408) found them best for actual decisions. Caption: "leave at
       8:15 and you make it in 19 of these 20." `riskProfile()` already produces
       the odds.
+      Shipped `quantileMakeCount()` in `risk.ts` (floors, never rounds, so the
+      risk floor of 0.012 reads 19/20 and never falsely claims 20/20) and a
+      20-dot row + caption under the risk options in `TimelineView.tsx`, keyed
+      off the recommended option. Dots are `aria-hidden`; the count lives in
+      the caption text for anyone on a screen reader.
 
 - [ ] **Three animations, no more.** The reveal (~340ms, once, on first compute
       only). The T-0 crossing (`LEAVE AT` → `LEAVE NOW`, accent floods). The

@@ -227,6 +227,26 @@ export function describeRisk(p: number): string {
   return 'under 1 in 80';
 }
 
+export const QUANTILE_DOT_COUNT = 20;
+
+/**
+ * How many of 20 dots represent "you make it", for a quantile dotplot.
+ *
+ * Kay et al. (CHI 2016) found quantile dotplots communicate a spread better
+ * than a single number or a percentage — each dot is one equally-likely
+ * outcome, so a reader counts rather than has to interpret a decimal. The
+ * 2018 follow-up (n=408) found them the best format specifically for acting
+ * on the estimate, which is exactly this app's situation.
+ *
+ * Floored, not rounded, for the same reason `describeRisk` labels by the
+ * pessimistic bound: rounding 19.76 up to "20 of 20" would claim certainty
+ * the model does not have. The risk floor of 0.012 floors to 19/20, never 20/20.
+ */
+export function quantileMakeCount(risk: number): number {
+  const count = Math.floor((1 - risk) * QUANTILE_DOT_COUNT);
+  return Math.max(0, Math.min(QUANTILE_DOT_COUNT, count));
+}
+
 function option(
   result: TimelineResult,
   slackMinutes: number,
