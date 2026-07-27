@@ -13,8 +13,7 @@ import { formatClock } from '@/lib/ics';
 import { familiarityForKnownAirport } from '@/lib/storage';
 import {
   type DetailedInput,
-  type QuickInput,
-  estimateQuick,
+  estimateDetailed,
   type AirportFamiliarity,
   type KidsAges,
   type TransportMethod,
@@ -107,138 +106,6 @@ function WhenWhere({
 }
 
 // ---------------------------------------------------------------------------
-// Quick mode
-// ---------------------------------------------------------------------------
-
-export function QuickPlanner({
-  value,
-  onChange,
-  vibe,
-  onVibe,
-  onSubmit,
-  canSubmit,
-}: {
-  value: QuickInput;
-  onChange: (next: QuickInput) => void;
-  vibe: VibeId;
-  onVibe: (id: VibeId) => void;
-  onSubmit: () => void;
-  canSubmit: boolean;
-}) {
-  const set = <K extends keyof QuickInput>(key: K, v: QuickInput[K]) =>
-    onChange({ ...value, [key]: v });
-
-  /**
-   * The real cost of each vibe, against this traveller's actual flight.
-   * Returns null until there is enough input to compute anything honest.
-   */
-  const vibePreview = (id: VibeId): string | null => {
-    if (!value.departureDate || !value.departureTime) return null;
-    const r = estimateQuick({ ...value, bufferLevel: getVibe(id).bufferLevel });
-    const leave = displayLeaveBy(r).at;
-    if (Number.isNaN(leave.getTime()) || Number.isNaN(r.departsAt.getTime())) return null;
-    const lead = Math.round((r.departsAt.getTime() - leave.getTime()) / 60000);
-    if (!Number.isFinite(lead) || lead <= 0) return null;
-    const h = Math.floor(lead / 60);
-    const m = lead % 60;
-    const span = h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
-    return `Leave ${formatClock(leave)} · ${span} before departure`;
-  };
-
-  return (
-    <div className="space-y-4">
-      <WhenWhere
-        date={value.departureDate}
-        time={value.departureTime}
-        iata={value.originAirportIata ?? ''}
-        onDate={(v) => set('departureDate', v)}
-        onTime={(v) => set('departureTime', v)}
-        onIata={(v) => set('originAirportIata', v)}
-      />
-
-      <Section
-        /*
-          The heading now names the question the cards actually answer. "What
-          kind of trip is this?" invited the traveller to read them as a
-          description of their trip — bags, kids, familiarity — when all they
-          set is cushion. The old detailed-mode line went further and promised
-          "we'll set the details to match", which is the exact false promise
-          that made the cards overwrite fields below.
-        */
-        title="How much breathing room?"
-        description="Sets your cushion only. Everything else below stays exactly as you set it."
-      >
-        <VibePicker value={vibe} onChange={onVibe} preview={vibePreview} />
-      </Section>
-
-      <Section
-        title="Getting there"
-        description="Your front door to the terminal kerb."
-      >
-        {/*
-          Quick mode did not ask this while the answer changed nothing. Now
-          that each mode carries its own wait and its own spread, not asking
-          silently assumes the most predictable option — your own car — for
-          everyone, including someone standing on a kerb waiting on a rideshare.
-        */}
-        <Field label="How are you getting there?">
-          <Segmented<TransportMethod>
-            label="Transport method"
-            value={value.transportMethod ?? 'driving'}
-            onChange={(v) => set('transportMethod', v)}
-            options={[
-              { value: 'driving', label: 'My car' },
-              { value: 'uber', label: 'Rideshare' },
-              { value: 'dropoff', label: 'A lift' },
-              { value: 'public', label: 'Transit' },
-            ]}
-          />
-        </Field>
-        <Field
-          label="Travel time"
-          hint="Just the journey itself — we add the wait for your ride, and 10 minutes to get inside, separately."
-        >
-          <NumberStepper
-            label="travel time"
-            value={value.travelMinutes ?? 30}
-            onChange={(v) => set('travelMinutes', v)}
-            min={5}
-            max={240}
-            step={5}
-            suffix="min to the airport"
-          />
-        </Field>
-        <TravelTimeEstimate
-          iata={value.originAirportIata}
-          departureDate={value.departureDate}
-          departureTime={value.departureTime}
-          onEstimate={(m) => set('travelMinutes', m)}
-        />
-      </Section>
-
-      <button
-        type="button"
-        className="btn-primary w-full"
-        onClick={onSubmit}
-        disabled={!canSubmit}
-      >
-        Show my timeline
-        <ArrowRight className="h-4 w-4" />
-      </button>
-      {!canSubmit ? (
-        <p className="text-center text-xs text-muted-foreground">
-          {!value.departureTime && !value.departureDate
-            ? 'Add your departure date and time to continue.'
-            : !value.departureTime
-              ? 'Add your departure time to continue.'
-              : 'Add your departure date to continue.'}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Detailed mode
 // ---------------------------------------------------------------------------
 
@@ -270,6 +137,26 @@ export function DetailedPlanner({
     onChange({ ...value, transportInfo: { ...transportInfo, ...patch } });
   const setTrip = (patch: Partial<typeof tripDetails>) =>
     onChange({ ...value, tripDetails: { ...tripDetails, ...patch } });
+  /**
+   * The real cost of each vibe against this traveller's actual flight — the
+   * feature the deleted quick form owned, now computed through the full model
+   * so it reflects bags, kids and everything else already entered.
+   */
+  const vibePreview = (id: VibeId): string | null => {
+    if (!flightInfo.departureDate || !flightInfo.departureTime) return null;
+    const r = estimateDetailed({
+      ...value,
+      tripDetails: { ...tripDetails, travelStyle: getVibe(id).travelStyle },
+    });
+    const leave = displayLeaveBy(r).at;
+    if (Number.isNaN(leave.getTime()) || Number.isNaN(r.departsAt.getTime())) return null;
+    const lead = Math.round((r.departsAt.getTime() - leave.getTime()) / 60000);
+    if (!Number.isFinite(lead) || lead <= 0) return null;
+    const h = Math.floor(lead / 60);
+    const m = lead % 60;
+    return `Leave ${formatClock(leave)} · ${h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`} before departure`;
+  };
+
   const setAccess = (patch: Partial<typeof tripDetails.accessibilityNeeds>) =>
     setTrip({
       accessibilityNeeds: { ...tripDetails.accessibilityNeeds, ...patch },
@@ -338,7 +225,7 @@ export function DetailedPlanner({
         title="How much breathing room?"
         description="Sets your cushion only. Everything else below stays exactly as you set it."
       >
-        <VibePicker value={vibe} onChange={onVibe} showsPanelNotes />
+        <VibePicker value={vibe} onChange={onVibe} preview={vibePreview} showsPanelNotes />
       </Section>
 
       <Section

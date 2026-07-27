@@ -51,6 +51,7 @@ export function TimelineView({
   note,
   nudgeMinutes = 0,
   onNudgeChange,
+  assumptions,
 }: {
   result: TimelineResult;
   flightNumber?: string;
@@ -58,6 +59,14 @@ export function TimelineView({
   onSave?: () => void;
   saved?: boolean;
   note?: string;
+  /**
+   * The facts the plan currently assumes, shown as a tappable row under the
+   * answer. The old flow asked every question BEFORE showing anything; the
+   * single flow shows the answer from what it has and names its assumptions so
+   * the traveller can see at a glance whether any are wrong — and one tap goes
+   * back to fix exactly that.
+   */
+  assumptions?: string[];
   /** Manual ±10 min adjustment on top of the computed plan. */
   nudgeMinutes?: number;
   onNudgeChange?: (minutes: number) => void;
@@ -885,6 +894,29 @@ export function TimelineView({
             </div>
           ) : null}
         </section>
+      ) : null}
+
+      {assumptions?.length ? (
+        <button
+          type="button"
+          onClick={onEdit}
+          className="flex w-full flex-wrap items-center justify-center gap-1.5 rounded-xl border border-border bg-muted/60 px-4 py-3 text-left active:scale-[0.99]"
+        >
+          <span className="w-full text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            This plan assumes
+          </span>
+          {assumptions.map((a) => (
+            <span
+              key={a}
+              className="rounded-lg bg-surface px-2 py-1 text-xs font-medium text-foreground"
+            >
+              {a}
+            </span>
+          ))}
+          <span className="w-full text-center text-xs text-primary">
+            Wrong about any of these? Tap to fix it.
+          </span>
+        </button>
       ) : null}
 
       <button type="button" className="btn-ghost w-full" onClick={onEdit}>

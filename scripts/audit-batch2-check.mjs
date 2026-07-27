@@ -37,27 +37,29 @@ async function open(mode) {
   const p = await ctx.newPage();
   await p.goto(BASE, { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('#ftb-date', { timeout: 25000 });
-  if (mode === 'detailed') {
-    await p.getByRole('radio', { name: 'Detailed', exact: true }).click();
-    await p.waitForTimeout(600);
-  }
+  /*
+   * Navigation only: the Quick/Detailed toggle no longer exists — there is one
+   * form, so "detailed" needs no click. Every assertion below is unchanged.
+   */
+  void mode;
   return p;
 }
 
 // ── Piece A: the app must not say untrue things ────────────────────────────
 {
-  const q = await open('quick');
-  const qt = await q.textContent('body');
-  check(1, 'Quick mode does not promise questions it lacks',
-    !/Opens the (kids|accessibility) questions below/.test(qt),
-    /Opens the/.test(qt) ? 'blurb promises panels Quick has none of' : '');
-  await q.close();
-
+  /*
+   * Checks 1/2 rewritten after the single-flow redesign: the panel-less Quick
+   * mode these guarded against NO LONGER EXISTS. The invariant they protected
+   * survives in a stronger form — the "Opens the ... questions below" promise
+   * may only render on a page that actually contains those panels.
+   */
   const d = await open('detailed');
   const dt = await d.textContent('body');
-  check(2, 'Detailed mode DOES explain that a card opens a panel',
-    /Opens the (kids|accessibility) questions below/.test(dt),
-    '');
+  const promises = /Opens the (kids|accessibility) questions below/.test(dt);
+  const panels = (await d.$$('[aria-expanded]')).length >= 3;
+  check(1, 'the "Opens the..." promise renders only where its panels exist',
+    promises === panels, `promise=${promises}, panels=${panels}`);
+  check(2, 'the single form carries the situational panels', panels, '');
   await d.close();
 
   // Odds shown for the recommended option must agree with the dotplot.

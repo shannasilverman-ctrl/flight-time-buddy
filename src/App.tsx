@@ -9,7 +9,6 @@ import {
   type QuickInput,
   type DetailedInput,
   type TimelineResult,
-  type BufferLevel,
 } from '@/lib/engine';
 import {
   loadTrips,
@@ -21,8 +20,7 @@ import {
   rememberKnownAirport,
   type SavedTrip,
 } from '@/lib/storage';
-import { Segmented } from '@/components/ui';
-import { QuickPlanner, DetailedPlanner, type Mode } from '@/components/Planner';
+import { DetailedPlanner } from '@/components/Planner';
 import {
   applyVibe,
   getVibe,
@@ -53,7 +51,6 @@ export default function App() {
 
   const [theme, setTheme] = useState<Theme>(prefs.theme);
   const [view, setView] = useState<View>('plan');
-  const [mode, setMode] = useState<Mode>('quick');
   /**
    * Seeded from storage, not hardcoded.
    *
@@ -69,13 +66,6 @@ export default function App() {
   const [vibe, setVibe] = useState<VibeId>(
     () => (prefs.vibe as VibeId | undefined) ?? vibeForBufferLevel(prefs.bufferLevel),
   );
-
-  const [quick, setQuick] = useState<QuickInput>(() => ({
-    ...makeDefaultQuickInput(),
-    originAirportIata: prefs.originAirportIata,
-    travelMinutes: prefs.travelMinutes,
-    bufferLevel: prefs.bufferLevel as BufferLevel,
-  }));
 
   const [detailed, setDetailed] = useState<DetailedInput>(() => {
     const base = makeDefaultDetailedInput();
@@ -140,7 +130,6 @@ export default function App() {
     }
 
     const p = shared.parsed;
-    setMode('detailed');
     setDetailed((d) => ({
       ...d,
       flightInfo: {
@@ -181,46 +170,7 @@ export default function App() {
     savePreferences({ theme: next });
   };
 
-  /**
-   * Switching modes must never discard what the traveller already typed.
-   * The two modes model different depth, not different trips — so the fields
-   * they share (when, where, how long the drive is) carry across.
-   */
-  const switchMode = useCallback(
-    (next: Mode) => {
-      if (next === mode) return;
-
-      if (next === 'detailed') {
-        setDetailed((d) => ({
-          ...d,
-          flightInfo: {
-            ...d.flightInfo,
-            departureDate: quick.departureDate || d.flightInfo.departureDate,
-            departureTime: quick.departureTime || d.flightInfo.departureTime,
-            originAirportIata: quick.originAirportIata ?? d.flightInfo.originAirportIata,
-          },
-          transportInfo: {
-            ...d.transportInfo,
-            estimatedTravelTime: quick.travelMinutes ?? d.transportInfo.estimatedTravelTime,
-          },
-        }));
-      } else {
-        setQuick((q) => ({
-          ...q,
-          departureDate: detailed.flightInfo.departureDate || q.departureDate,
-          departureTime: detailed.flightInfo.departureTime || q.departureTime,
-          originAirportIata: detailed.flightInfo.originAirportIata ?? q.originAirportIata,
-          travelMinutes: detailed.transportInfo.estimatedTravelTime,
-        }));
-      }
-
-      setMode(next);
-    },
-    [mode, quick, detailed],
-  );
-
   // --- validity -----------------------------------------------------------
-  const quickValid = Boolean(quick.departureDate && quick.departureTime);
   const detailedValid = Boolean(
     detailed.flightInfo.departureDate && detailed.flightInfo.departureTime,
   );
@@ -260,20 +210,7 @@ export default function App() {
     requestAnimationFrame(() => mainRef.current?.focus());
   }, []);
 
-  const runQuick = useCallback(() => {
-    const r = estimateQuick(quick);
-    setResult(r);
-    setResultFlightNumber('');
-    setSavedThis(false);
-    setNudgeMinutes(0);
-    setView('result');
-    focusResult(r);
-    savePreferences({
-      originAirportIata: quick.originAirportIata ?? '',
-      travelMinutes: quick.travelMinutes ?? 30,
-      bufferLevel: quick.bufferLevel,
-    });
-  }, [quick, focusResult]);
+
 
   const runDetailed = useCallback(() => {
     const r = estimateDetailed(detailed);
@@ -315,12 +252,12 @@ export default function App() {
 
     const record = saveTrip({
       title,
-      mode,
+      mode: 'detailed',
       departsAt: result.departsAt.toISOString(),
       leaveBy: result.leaveBy.toISOString(),
       flightNumber: resultFlightNumber || null,
       originAirportIata: iata,
-      input: mode === 'quick' ? quick : detailed,
+      input: detailed,
       nudgeMinutes,
     });
 
@@ -328,23 +265,44 @@ export default function App() {
       setTrips(loadTrips());
       setSavedThis(true);
     }
-  }, [result, resultFlightNumber, mode, quick, detailed, nudgeMinutes]);
+  }, [result, resultFlightNumber, detailed, nudgeMinutes]);
 
   const openTrip = useCallback((trip: SavedTrip) => {
     if (trip.mode === 'quick') {
       /*
-       * Merged over the current shape, not assigned wholesale.
+       * Legacy quick trips keep their EXACT saved plan.
        *
-       * A trip saved by an older build predates whatever fields were added
-       * since — transportMethod, the bag counts — and assigning it directly
-       * would hand the engine an object missing keys it expects. Optional
-       * fields degrade quietly; a missing nested object does not.
+       * The buffer levels (0.6x-1.75x) do not all map onto travel styles
+       * (0.75x-1.5x): converting a buffer-6 trip to ultra_conservative would
+       * move its leave-by LATER — the direction that costs a flight. So the
+       * result is still computed with estimateQuick, unchanged to the minute,
+       * while the single form is seeded with the nearest mapping for any
+       * future edit. Editing and resubmitting moves the trip onto the unified
+       * path deliberately, with the new number on screen.
        */
-      const input: QuickInput = { ...quick, ...(trip.input as QuickInput) };
-      setQuick(input);
-      setMode('quick');
-      setVibe(vibeForBufferLevel(input.bufferLevel));
-      setResult(estimateQuick(input));
+      const q = { ...makeDefaultQuickInput(), ...(trip.input as QuickInput) };
+      const vibeId = vibeForBufferLevel(q.bufferLevel);
+      setDetailed((d) => ({
+        ...d,
+        flightInfo: {
+          ...d.flightInfo,
+          departureDate: q.departureDate,
+          departureTime: q.departureTime,
+          originAirportIata: q.originAirportIata ?? d.flightInfo.originAirportIata,
+        },
+        transportInfo: {
+          ...d.transportInfo,
+          method: q.transportMethod ?? d.transportInfo.method,
+          estimatedTravelTime: q.travelMinutes ?? d.transportInfo.estimatedTravelTime,
+        },
+        tripDetails: {
+          ...d.tripDetails,
+          bagType: q.hasCheckedBags ? 'checked' : d.tripDetails.bagType,
+          travelStyle: getVibe(vibeId).travelStyle,
+        },
+      }));
+      setVibe(vibeId);
+      setResult(estimateQuick(q));
       setResultFlightNumber('');
     } else {
       const saved = trip.input as DetailedInput;
@@ -364,7 +322,6 @@ export default function App() {
         },
       };
       setDetailed(input);
-      setMode('detailed');
       setVibe(vibeForTravelStyle(input.tripDetails.travelStyle));
       setResult(estimateDetailed(input));
       setResultFlightNumber(input.flightInfo.flightNumber);
@@ -372,17 +329,24 @@ export default function App() {
     setNudgeMinutes(trip.nudgeMinutes ?? 0);
     setSavedThis(true);
     setView('result');
-    window.scrollTo({ top: 0 });
-  }, [quick, detailed]);
+    /*
+     * Announce, like submit does. Opening a saved trip swapped the whole view
+     * in silence — a screen-reader user got no confirmation anything happened.
+     * Found by this run's own gate: it grepped for the announcement text and
+     * discovered this path never produces it.
+     */
+    const r = trip.mode === 'quick'
+      ? estimateQuick({ ...makeDefaultQuickInput(), ...(trip.input as QuickInput) })
+      : estimateDetailed(trip.input as DetailedInput);
+    focusResult(r);
+  }, [detailed, focusResult]);
 
   const handleDelete = useCallback((id: string) => {
     deleteTrip(id);
     setTrips(loadTrips());
   }, []);
 
-  const airportName = getAirportProfile(
-    mode === 'quick' ? quick.originAirportIata : detailed.flightInfo.originAirportIata,
-  )?.city;
+  const airportName = getAirportProfile(detailed.flightInfo.originAirportIata)?.city;
 
   const isDark = resolveTheme(theme) === 'dark';
 
@@ -479,30 +443,15 @@ export default function App() {
               </p>
             </div>
 
-            <Segmented<Mode>
-              label="Planning mode"
-              value={mode}
-              onChange={switchMode}
-              options={[
-                { value: 'quick', label: 'Quick' },
-                { value: 'detailed', label: 'Detailed' },
-              ]}
-            />
-
-            {mode === 'quick' ? (
-              <QuickPlanner
-                vibe={vibe}
-                onVibe={(id) => {
-                  setVibe(id);
-                  setQuick((q) => ({ ...q, bufferLevel: getVibe(id).bufferLevel }));
-                  savePreferences({ vibe: id, bufferLevel: getVibe(id).bufferLevel });
-                }}
-                value={quick}
-                onChange={setQuick}
-                onSubmit={runQuick}
-                canSubmit={quickValid}
-              />
-            ) : (
+            {/*
+              One form. The Quick/Detailed toggle asked the traveller to
+              predict how much precision they needed before seeing anything —
+              and the two modes returned byte-identical answers for the same
+              facts (measured: SEA/ATL/PDX x bags x transport, delta 0 min in
+              every case). The situational depth now lives in the folded
+              panels, which open only when they apply.
+            */}
+            {(
               <DetailedPlanner
                 vibe={vibe}
                 onVibe={(id) => {
@@ -529,11 +478,24 @@ export default function App() {
             saved={savedThis}
             nudgeMinutes={nudgeMinutes}
             onNudgeChange={setNudgeMinutes}
-            note={
-              mode === 'quick'
-                ? 'Quick estimate. Switch to Detailed for bags, kids, PreCheck, and accessibility.'
-                : undefined
-            }
+            assumptions={[
+              detailed.tripDetails.bagType === 'checked'
+                ? `${detailed.tripDetails.numberOfBags} checked bag${detailed.tripDetails.numberOfBags === 1 ? '' : 's'}`
+                : detailed.tripDetails.bagType === 'personal_item_only'
+                  ? 'personal item only'
+                  : 'carry-on only',
+              `${detailed.transportInfo.estimatedTravelTime} min drive`,
+              detailed.transportInfo.method === 'driving'
+                ? 'your own car'
+                : detailed.transportInfo.method === 'public'
+                  ? 'transit'
+                  : detailed.transportInfo.method === 'dropoff'
+                    ? 'getting a lift'
+                    : 'rideshare',
+              !detailed.travelPreferences.hasPreCheck && !detailed.travelPreferences.hasGlobalEntry
+                ? 'standard security'
+                : 'PreCheck',
+            ]}
           />
         ) : null}
 

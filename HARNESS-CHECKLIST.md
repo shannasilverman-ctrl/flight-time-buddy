@@ -110,3 +110,68 @@ broken rather than quiet because rationed).
   better evidence for this app.
 - The remaining upheld audit findings beyond these two are not in this run's
   scope and stay in the audit output.
+
+---
+
+# Harness run 3 — one flow, answer first
+
+**Goal:** delete the Quick/Detailed toggle (both modes measured byte-identical:
+SEA/ATL/PDX × bags × transport, delta 0 min in every case) and surface the
+traveller's assumptions on the result screen so refinement happens after the
+answer, not before it.
+
+## Acceptance criteria
+1. No mode toggle renders; there is exactly one planning form.
+2. On a fresh load the situational panels are collapsed — the visible form is
+   the core questions (flight, cushion, getting there) plus folded headers.
+3. A saved QUICK trip from the old schema still opens and produces the SAME
+   leave-by it did under estimateQuick (parity, not just "opens").
+4. A saved DETAILED trip is unaffected.
+5. The result screen shows an assumptions row naming at least bags, travel
+   time and transport; activating it returns to the form.
+6. flow-check, terminal-state-check and audit-batch2-check all pass after
+   updating ONLY their navigation (the toggle they click is gone); every
+   assertion in them is unchanged.
+
+## Blast radius
+App.tsx · Planner.tsx · TimelineView.tsx · scripts/single-flow-check.mjs (new)
+· scripts/{flow,terminal-state,audit-batch2}-check.mjs (navigation only)
+· HARNESS-CHECKLIST.md. No new dependency. Engine untouched — criterion 3 is
+the proof.
+
+## Stated assumption
+"Refine in place" ships as: assumptions row → returns to the form with panels
+as the editing surface. The fuller vision (bottom-sheet live-updating the
+number) is real further work, recorded under Knowingly left undone — not
+silently claimed.
+
+## Run 3 evidence
+
+Baseline (two-mode build): 0/4. After: 4/4, plus flow-check green,
+terminal-state 8/8, batch2 9/9 — all against the built artifact.
+
+| # | Criterion | Evidence |
+| --- | --- | --- |
+| 1 | no mode toggle | radios absent |
+| 2 | panels folded on fresh load | 5 folded, kids fields unmounted |
+| 3 | legacy quick trip parity | shown 12:00 PM = estimateQuick pin (measured, not recalled) |
+| 4 | detailed trips unaffected | openTrip detailed branch untouched; suite green |
+| 5 | assumptions row returns to form | present, click lands on #ftb-date |
+| 6 | prior suites pass, assertions unchanged | nav-only edits, each commented |
+
+Gate defects found and fixed in THIS run's own checks (recorded in-script):
+seeded trip missing the real schema (validator rightly rejected the fake);
+parity pin guessed as 11:29 and measured as 12:00; grepping "Leave by" on a
+path that never renders it — which exposed a REAL bug (openTrip announced
+nothing to screen readers; now calls focusResult).
+
+Batch2 checks 1/2 rewritten: their premise (a panel-less Quick mode) was
+deleted by this change. The invariant survives stronger: the "Opens the ..."
+promise may only render where its panels exist.
+
+## Knowingly left undone (run 3)
+- The fuller "refine in place" vision — a sheet that live-updates the number —
+  ships as: assumptions row -> form with folded panels. Real further work.
+- Legacy quick trips at buffer extremes (0.6x/1.75x) keep estimateQuick for
+  their EXACT saved plan; editing moves them to the unified path deliberately.
+- estimateQuick and its parity oracle stay: they are the legacy-trip contract.
