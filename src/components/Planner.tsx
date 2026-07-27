@@ -5,6 +5,7 @@ import { ItineraryPaste } from './ItineraryPaste';
 import { GmailImport } from './GmailImport';
 import { Field, Section, Segmented, Toggle, NumberStepper } from './ui';
 import { VibePicker } from './VibePicker';
+import { Disclosure } from './Disclosure';
 import { getVibe, type VibeId } from '@/lib/vibes';
 import { displayLeaveBy } from '@/lib/engine/risk';
 import { formatClock } from '@/lib/ics';
@@ -447,7 +448,28 @@ export function DetailedPlanner({
         ) : null}
       </Section>
 
-      <Section title="Security">
+      {/*
+        Everything below is situational.
+        Nine sections were shown to everyone, so a traveller with a backpack and
+        no children scrolled past strollers and wheelchairs to reach the button.
+        Each panel opens by itself when it applies — because the vibe implies
+        it, or because it already holds a non-default value, including one
+        remembered from a previous trip. A field that is quietly changing
+        someone's leave-by time must never be hidden from them.
+      */}
+      <p className="px-1 pt-2 text-sm font-medium text-muted-foreground">
+        Anything else we should know?
+      </p>
+
+      <Disclosure
+        title="Security"
+        hint="PreCheck, Global Entry or CLEAR — worth 15 minutes."
+        defaultOpen={
+          travelPreferences.hasPreCheck ||
+          travelPreferences.hasGlobalEntry ||
+          travelPreferences.hasClearPass
+        }
+      >
         <Toggle
           label="TSA PreCheck"
           checked={travelPreferences.hasPreCheck}
@@ -463,9 +485,13 @@ export function DetailedPlanner({
           checked={travelPreferences.hasClearPass}
           onChange={(v) => setPrefs({ hasClearPass: v })}
         />
-      </Section>
+      </Disclosure>
 
-      <Section title="This airport">
+      <Disclosure
+        title="This airport"
+        hint="How well you know it changes the walk to the gate."
+        defaultOpen={tripDetails.airportFamiliarity !== 'occasional'}
+      >
         <Field label="How well do you know it?">
           <Segmented<AirportFamiliarity>
             label="Airport familiarity"
@@ -478,9 +504,13 @@ export function DetailedPlanner({
             ]}
           />
         </Field>
-      </Section>
+      </Disclosure>
 
-      <Section title="Travelling with kids">
+      <Disclosure
+        title="Travelling with kids"
+        hint="Strollers, car seats and the pace kids actually move at."
+        defaultOpen={tripDetails.travelingWithKids}
+      >
         <Toggle
           label="I have kids with me"
           checked={tripDetails.travelingWithKids}
@@ -546,11 +576,12 @@ export function DetailedPlanner({
             ) : null}
           </>
         ) : null}
-      </Section>
+      </Disclosure>
 
-      <Section
+      <Disclosure
         title="Accessibility"
-        description="We'll build in the time these actually take."
+        hint="We'll build in the time these actually take."
+        defaultOpen={tripDetails.accessibilityNeeds.enabled}
       >
         <Toggle
           label="I have accessibility needs"
@@ -595,7 +626,7 @@ export function DetailedPlanner({
             />
           </>
         ) : null}
-      </Section>
+      </Disclosure>
 
       <button
         type="button"
