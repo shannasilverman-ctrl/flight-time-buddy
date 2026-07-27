@@ -182,23 +182,32 @@
   }
 
   /* Segmented control used for mode + choice inputs. */
+  /* Was: a bare flex strip where only the SELECTED option had a surface. Every
+     other option rendered as plain muted text on a barely-tinted background —
+     on a phone in dark mode they read as body copy, not controls, and got
+     reported as "buttons not working". They worked; they did not look like
+     buttons. Every option now carries its own chip. */
   .seg {
-    @apply flex w-full gap-1 rounded-xl bg-muted p-1;
+    @apply flex w-full flex-wrap gap-2;
   }
 
-  /* 44px floor: WCAG 2.5.8 and Apple HIG. These were 40px. */
+  /* 44px floor: WCAG 2.5.8 and Apple HIG.
+     min-width forces a 4-option group to WRAP to two rows rather than squeeze
+     each chip until its label breaks mid-word ("Drop-" / "off"). */
   .seg-item {
-    @apply flex-1 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground
-           transition-colors hover:text-foreground;
+    @apply flex-1 rounded-xl border border-border bg-surface px-3 py-2.5
+           text-sm font-medium text-foreground transition-colors
+           hover:border-primary/40 active:scale-[0.98];
+    min-width: 5.75rem;
     min-height: 2.75rem;
+    white-space: nowrap;
   }
 
   /* Selection was carried by a 1.15:1 background swap — effectively invisible
-     in bright sunlight, which is exactly where this app gets used. A border
-     and weight change carry it too, so it never depends on colour alone. */
+     in bright sunlight, which is exactly where this app gets used. It is now a
+     solid fill, so it never depends on a subtle tint or on colour alone. */
   .seg-item[data-active='true'] {
-    @apply bg-surface font-semibold text-foreground;
-    border: 1px solid hsl(var(--primary) / 0.45);
+    @apply border-primary bg-primary font-semibold text-primary-foreground;
     box-shadow: var(--shadow-card);
   }
 }

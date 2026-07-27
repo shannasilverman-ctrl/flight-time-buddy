@@ -3,13 +3,11 @@ import { AirportPicker } from './AirportPicker';
 import { FlightNumberInput } from './FlightNumberInput';
 import { ItineraryPaste } from './ItineraryPaste';
 import { Field, Section, Segmented, Toggle, NumberStepper } from './ui';
+import { VibePicker } from './VibePicker';
+import { type VibeId } from '@/lib/vibes';
 import {
-  BUFFER_LEVELS,
-  TRAVEL_STYLE_LABELS,
-  type BufferLevel,
   type DetailedInput,
   type QuickInput,
-  type TravelStyle,
   type BagType,
   type AirportFamiliarity,
   type KidsAges,
@@ -72,7 +70,15 @@ function WhenWhere({
             {!time ? (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base text-muted-foreground"
+                /*
+                  Opaque, not transparent. Chrome DOES draw its own "--:--" for
+                  an empty time input, so a see-through overlay stacked our
+                  label on top of theirs and rendered as struck-through
+                  gibberish. Covering the field's own background means exactly
+                  one hint is visible in every browser. The right inset clears
+                  the native clock affordance.
+                */
+                className="pointer-events-none absolute inset-y-px left-px right-9 flex items-center rounded-l-xl bg-input pl-3.5 text-base text-muted-foreground"
               >
                 Set time
               </span>
@@ -94,18 +100,20 @@ function WhenWhere({
 export function QuickPlanner({
   value,
   onChange,
+  vibe,
+  onVibe,
   onSubmit,
   canSubmit,
 }: {
   value: QuickInput;
   onChange: (next: QuickInput) => void;
+  vibe: VibeId;
+  onVibe: (id: VibeId) => void;
   onSubmit: () => void;
   canSubmit: boolean;
 }) {
   const set = <K extends keyof QuickInput>(key: K, v: QuickInput[K]) =>
     onChange({ ...value, [key]: v });
-
-  const buffer = BUFFER_LEVELS[value.bufferLevel];
 
   return (
     <div className="space-y-4">
@@ -117,6 +125,13 @@ export function QuickPlanner({
         onTime={(v) => set('departureTime', v)}
         onIata={(v) => set('originAirportIata', v)}
       />
+
+      <Section
+        title="What kind of trip is this?"
+        description="Pick the one that sounds like your morning."
+      >
+        <VibePicker value={vibe} onChange={onVibe} />
+      </Section>
 
       <Section
         title="Getting there"
@@ -131,33 +146,6 @@ export function QuickPlanner({
           step={5}
           suffix="min to the airport"
         />
-      </Section>
-
-      <Section
-        title="How much cushion?"
-        description="Slide toward relaxed if you'd rather wait at the gate than run for it."
-      >
-        <div className="space-y-3">
-          <input
-            type="range"
-            min={1}
-            max={6}
-            step={1}
-            value={value.bufferLevel}
-            onChange={(e) => set('bufferLevel', Number(e.target.value) as BufferLevel)}
-            className="slider"
-            aria-label="Buffer level"
-            aria-valuetext={buffer.label}
-          />
-          <div className="flex justify-between text-xs font-medium text-muted-foreground">
-            <span>Tight</span>
-            <span>Relaxed</span>
-          </div>
-          <div className="rounded-xl bg-muted px-3.5 py-3">
-            <p className="text-sm font-semibold text-foreground">{buffer.label}</p>
-            <p className="text-xs text-muted-foreground">{buffer.description}</p>
-          </div>
-        </div>
       </Section>
 
       <button
@@ -185,11 +173,15 @@ export function QuickPlanner({
 export function DetailedPlanner({
   value,
   onChange,
+  vibe,
+  onVibe,
   onSubmit,
   canSubmit,
 }: {
   value: DetailedInput;
   onChange: (next: DetailedInput) => void;
+  vibe: VibeId;
+  onVibe: (id: VibeId) => void;
   onSubmit: () => void;
   canSubmit: boolean;
 }) {
@@ -210,18 +202,9 @@ export function DetailedPlanner({
 
   return (
     <div className="space-y-4">
-      <WhenWhere
-        date={flightInfo.departureDate}
-        time={flightInfo.departureTime}
-        iata={flightInfo.originAirportIata ?? ''}
-        onDate={(v) => setFlight({ departureDate: v })}
-        onTime={(v) => setFlight({ departureTime: v })}
-        onIata={(v) => setFlight({ originAirportIata: v })}
-      />
-
       <Section
-        title="Flight number"
-        description="Look it up and we'll fill in your airport — and use your airline's real deadlines."
+        title="Start here"
+        description="Paste your confirmation email and we'll fill in everything below."
       >
         <ItineraryPaste
           onParsed={(p) =>
@@ -237,6 +220,28 @@ export function DetailedPlanner({
             })
           }
         />
+      </Section>
+
+      <WhenWhere
+        date={flightInfo.departureDate}
+        time={flightInfo.departureTime}
+        iata={flightInfo.originAirportIata ?? ''}
+        onDate={(v) => setFlight({ departureDate: v })}
+        onTime={(v) => setFlight({ departureTime: v })}
+        onIata={(v) => setFlight({ originAirportIata: v })}
+      />
+
+      <Section
+        title="What kind of trip is this?"
+        description="Pick the one that sounds like your morning — we'll set the details to match."
+      >
+        <VibePicker value={vibe} onChange={onVibe} />
+      </Section>
+
+      <Section
+        title="Flight number"
+        description="Look it up and we'll fill in your airport — and use your airline's real deadlines."
+      >
         <FlightNumberInput
           value={flightInfo.flightNumber}
           onChange={(v) => setFlight({ flightNumber: v })}
@@ -458,23 +463,6 @@ export function DetailedPlanner({
             />
           </>
         ) : null}
-      </Section>
-
-      <Section
-        title="Your style"
-        description="How much padding should we build into every step?"
-      >
-        <Segmented<TravelStyle>
-          label="Travel style"
-          value={tripDetails.travelStyle}
-          onChange={(v) => setTrip({ travelStyle: v })}
-          options={[
-            { value: 'adventurous', label: TRAVEL_STYLE_LABELS.adventurous },
-            { value: 'balanced', label: TRAVEL_STYLE_LABELS.balanced },
-            { value: 'conservative', label: TRAVEL_STYLE_LABELS.conservative },
-            { value: 'ultra_conservative', label: TRAVEL_STYLE_LABELS.ultra_conservative },
-          ]}
-        />
       </Section>
 
       <button

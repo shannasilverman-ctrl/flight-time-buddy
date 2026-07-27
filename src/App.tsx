@@ -21,6 +21,7 @@ import {
 } from '@/lib/storage';
 import { Segmented } from '@/components/ui';
 import { QuickPlanner, DetailedPlanner, type Mode } from '@/components/Planner';
+import { applyVibe, getVibe, type VibeId } from '@/lib/vibes';
 import { TimelineView } from '@/components/TimelineView';
 import { SavedTrips } from '@/components/SavedTrips';
 import { cn } from '@/lib/cn';
@@ -42,6 +43,7 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(prefs.theme);
   const [view, setView] = useState<View>('plan');
   const [mode, setMode] = useState<Mode>('quick');
+  const [vibe, setVibe] = useState<VibeId>('standard');
 
   const [quick, setQuick] = useState<QuickInput>(() => ({
     ...makeDefaultQuickInput(),
@@ -352,6 +354,11 @@ export default function App() {
 
             {mode === 'quick' ? (
               <QuickPlanner
+                vibe={vibe}
+                onVibe={(id) => {
+                  setVibe(id);
+                  setQuick((q) => ({ ...q, bufferLevel: getVibe(id).bufferLevel }));
+                }}
                 value={quick}
                 onChange={setQuick}
                 onSubmit={runQuick}
@@ -359,6 +366,11 @@ export default function App() {
               />
             ) : (
               <DetailedPlanner
+                vibe={vibe}
+                onVibe={(id) => {
+                  setVibe(id);
+                  setDetailed((d) => applyVibe(d, id));
+                }}
                 value={detailed}
                 onChange={setDetailed}
                 onSubmit={runDetailed}
