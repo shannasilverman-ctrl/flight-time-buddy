@@ -32,6 +32,73 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'dist');
 const ORIGIN = 'https://flighttimebuddy.com';
 
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+const countryName = (code) => {
+  try {
+    return code ? regionNames.of(code) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The long tail: every "large" airport (worldAirports.ts's own tier, not a
+ * new one invented here) that isn't among the 35 hand-tuned profiles.
+ *
+ * `t: 'L'` is the same field the live app reads in
+ * src/lib/engine/worldAirports.ts to decide which airports get "typical
+ * times" instead of tuned ones — reusing it here means a page's honesty
+ * label can never drift from what the app itself would tell the same
+ * traveller.
+ */
+const worldRows = JSON.parse(readFileSync(join(ROOT, 'public/airports-world.json'), 'utf8'));
+const worldByIata = new Map(worldRows.map((r) => [r.i, r]));
+const TUNED_IATAS = new Set(AIRPORT_PROFILES.map((p) => p.iata));
+
+/**
+ * Kept identical to worldAirports.ts's `CLASS_DEFAULTS.L` on purpose: this
+ * script and the running app must never quote different "typical" numbers
+ * for the same untuned airport.
+ */
+const LONG_TAIL_DEFAULTS = { securityBufferMin: 30, walkToGateMin: 18, intlExtraMin: 25 };
+
+const tunedEntries = AIRPORT_PROFILES.map((p) => ({
+  ...p,
+  tuned: true,
+  country: worldByIata.get(p.iata)?.y,
+}));
+
+const longTailEntries = worldRows
+  .filter((r) => r.t === 'L' && !TUNED_IATAS.has(r.i))
+  .map((r) => ({
+    iata: r.i,
+    name: r.n,
+    city: r.c || r.n,
+    ...LONG_TAIL_DEFAULTS,
+    busy: true,
+    notes: undefined,
+    tuned: false,
+    country: r.y,
+  }));
+
+// Every airport that gets its own page: 35 tuned + ~1,119 large-but-untuned.
+const ALL_PAGES = [...tunedEntries, ...longTailEntries];
+
+/**
+ * Cross-links for the "Other airports" footer, same-country first.
+ *
+ * A page linked only from the sitemap is weaker than one with real inbound
+ * links from pages a crawler already found — and same-country neighbours are
+ * more useful to a reader than a fixed list of US hubs on, say, an Egyptian
+ * airport's page.
+ */
+function relatedPages(entry, limit = 12) {
+  const others = ALL_PAGES.filter((o) => o.iata !== entry.iata);
+  const sameCountry = others.filter((o) => o.country === entry.country);
+  const rest = others.filter((o) => o.country !== entry.country);
+  return [...sameCountry, ...rest].slice(0, limit);
+}
+
 const esc = (s) =>
   String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
@@ -178,17 +245,27 @@ ${body}
 </html>`;
 }
 
-function airportPage(p) {
-  const ex = workedExample(p);
-  const canonical = `${ORIGIN}/airport/${p.iata.toLowerCase()}/`;
-  const title = `How early should you arrive at ${p.name} (${p.iata})?`;
-  const description =
-    `Typical security wait at ${p.iata} is about ${p.securityBufferMin} minutes, plus roughly ` +
-    `${p.walkToGateMin} minutes to reach the gate. Work out exactly when to leave home.`;
+function airportPage(entry) {
+  const ex = workedExample(entry);
+  const canonical = `${ORIGIN}/airport/${entry.iata.toLowerCase()}/`;
+  const title = `How early should you arrive at ${entry.name} (${entry.iata})?`;
+  const country = countryName(entry.country);
 
+  const description = entry.tuned
+    ? `Typical security wait at ${entry.iata} is about ${entry.securityBufferMin} minutes, plus roughly ` +
+      `${entry.walkToGateMin} minutes to reach the gate. Work out exactly when to leave home.`
+    : `${esc(entry.name)} isn't individually tuned yet, so these are typical times for a large ` +
+      `airport its size: about ${entry.securityBufferMin} minutes through security and ` +
+      `${entry.walkToGateMin} minutes to the gate. Work out exactly when to leave home.`;
+
+  // Two honestly different framings of the same arithmetic: a tuned page
+  // says these numbers ARE this airport's, an untuned one says they are a
+  // stand-in until this airport gets tuned. Never let the second read as
+  // the first — that is precisely the false-precision failure the risk
+  // model exists to avoid.
   const body = `
-<h1>How early should you arrive at ${esc(p.name)}?</h1>
-<p class="lede">${esc(p.city)} · ${p.iata}${p.busy ? ' · one of the busier hubs' : ''}</p>
+<h1>How early should you arrive at ${esc(entry.name)}?</h1>
+<p class="lede">${esc(entry.city)}${country ? `, ${esc(country)}` : ''} · ${entry.iata}${entry.busy ? ' · one of the busier hubs' : ''}${entry.tuned ? '' : ' · typical times'}</p>
 
 <div class="card">
   <div class="muted">For a 2:30 PM flight with carry-on only and a 30-minute drive</div>
@@ -196,8 +273,14 @@ function airportPage(p) {
   <div class="muted">${dur(ex.total)} door to gate</div>
 </div>
 
-<p>That is not a rule of thumb — it is the sum of the things that actually take
-time at ${esc(p.iata)}, worked backwards from the moment boarding starts.</p>
+${entry.tuned
+    ? `<p>That is not a rule of thumb — it is the sum of the things that actually take
+time at ${esc(entry.iata)}, worked backwards from the moment boarding starts.</p>`
+    : `<p>${esc(entry.name)} is not one of the airports we have individually tuned yet, so
+the numbers below are typical times for a large airport its size, not a measurement
+of ${esc(entry.iata)} itself. It is still the sum of the things that actually take
+time, worked backwards from the moment boarding starts — just with size-class
+defaults standing in for airport-specific data.</p>`}
 
 <table>
 <thead><tr><th>Step</th><th>Minutes</th></tr></thead>
@@ -206,13 +289,14 @@ ${ex.rows.map(([l, m]) => `<tr><td>${esc(l)}</td><td>${m}</td></tr>`).join('\n')
 </tbody>
 </table>
 
-<h2>What makes ${esc(p.iata)} different</h2>
+<h2>${entry.tuned ? `What makes ${esc(entry.iata)} different` : `Typical times at ${esc(entry.iata)}`}</h2>
 <ul>
-  <li><strong>Security:</strong> around ${p.securityBufferMin} minutes at a standard lane during average travel times.</li>
-  <li><strong>Getting to your gate:</strong> about ${p.walkToGateMin} minutes from the checkpoint.</li>
-  <li><strong>International departures:</strong> budget roughly ${p.intlExtraMin} extra minutes for customs and longer screening.</li>
-  ${p.notes ? `<li><strong>Worth knowing:</strong> ${esc(p.notes)}.</li>` : ''}
-  ${p.busy ? `<li><strong>${esc(p.iata)} is a busy hub</strong> — queues swing hard by time of day, so lean early on peak mornings and Friday afternoons.</li>` : ''}
+  <li><strong>Security:</strong> ${entry.tuned ? 'around' : 'typically'} ${entry.securityBufferMin} minutes at a standard lane during average travel times.</li>
+  <li><strong>Getting to your gate:</strong> about ${entry.walkToGateMin} minutes from the checkpoint.</li>
+  <li><strong>International departures:</strong> budget roughly ${entry.intlExtraMin} extra minutes for customs and longer screening.</li>
+  ${entry.notes ? `<li><strong>Worth knowing:</strong> ${esc(entry.notes)}.</li>` : ''}
+  ${entry.busy ? `<li><strong>${esc(entry.iata)} is a busy hub</strong> — queues swing hard by time of day, so lean early on peak mornings and Friday afternoons.</li>` : ''}
+  ${entry.tuned ? '' : `<li><strong>Not yet individually tuned</strong> — these are size-class defaults for a large airport, the same numbers the app itself shows until ${esc(entry.iata)} is hand-tuned. Real waits can run shorter or longer.</li>`}
 </ul>
 
 <h2>The deadline that catches people out</h2>
@@ -233,11 +317,11 @@ ${AIRLINES.slice(0, 8).map((a) =>
 <h2>Work out your own time</h2>
 <p>Enter your flight and we will work backwards through security, bags, parking and
 traffic to the minute you should walk out of your door.</p>
-<p><a class="cta" href="/?airport=${p.iata}">Plan my departure from ${esc(p.iata)} →</a></p>
+<p><a class="cta" href="/?airport=${entry.iata}">Plan my departure from ${esc(entry.iata)} →</a></p>
 
 <h2>Other airports</h2>
 <ul class="grid">
-${AIRPORT_PROFILES.filter((o) => o.iata !== p.iata).slice(0, 12).map((o) =>
+${relatedPages(entry).map((o) =>
   `<li><a href="/airport/${o.iata.toLowerCase()}/">${o.iata} · ${esc(o.city)}</a></li>`,
 ).join('\n')}
 </ul>
@@ -254,26 +338,32 @@ ${AIRPORT_PROFILES.filter((o) => o.iata !== p.iata).slice(0, 12).map((o) =>
       mainEntity: [
         {
           '@type': 'Question',
-          name: `How early should you arrive at ${p.name} (${p.iata})?`,
+          name: `How early should you arrive at ${entry.name} (${entry.iata})?`,
           acceptedAnswer: {
             '@type': 'Answer',
             text:
-              `For a domestic flight from ${p.iata} with carry-on only, allow about ` +
-              `${dur(ex.total)} from your door to the gate: roughly ${p.securityBufferMin} minutes ` +
-              `for security, ${p.walkToGateMin} minutes to reach the gate, and be seated before ` +
+              `For a domestic flight from ${entry.iata} with carry-on only, allow about ` +
+              `${dur(ex.total)} from your door to the gate: roughly ${entry.securityBufferMin} minutes ` +
+              `for security, ${entry.walkToGateMin} minutes to reach the gate, and be seated before ` +
               `boarding starts 35 minutes before departure. With checked bags, the bag drop cutoff ` +
-              `(40–60 minutes before departure for most airlines) usually becomes the binding deadline.`,
+              `(40–60 minutes before departure for most airlines) usually becomes the binding deadline.` +
+              (entry.tuned
+                ? ''
+                : ` These are typical times for a large airport — ${entry.name} does not have its own tuned figures yet.`),
           },
         },
         {
           '@type': 'Question',
-          name: `How long is security at ${p.iata}?`,
+          name: `How long is security at ${entry.iata}?`,
           acceptedAnswer: {
             '@type': 'Answer',
-            text:
-              `A standard lane at ${p.name} typically runs about ${p.securityBufferMin} minutes ` +
-              `during average travel times. PreCheck and CLEAR each cut roughly 15 minutes.` +
-              (p.busy ? ` ${p.iata} is a busy hub, so peak periods run considerably longer.` : ''),
+            text: entry.tuned
+              ? `A standard lane at ${entry.name} typically runs about ${entry.securityBufferMin} minutes ` +
+                `during average travel times. PreCheck and CLEAR each cut roughly 15 minutes.` +
+                (entry.busy ? ` ${entry.iata} is a busy hub, so peak periods run considerably longer.` : '')
+              : `${entry.name} is not individually tuned yet. For a large airport its size, a standard ` +
+                `lane typically runs about ${entry.securityBufferMin} minutes during average travel ` +
+                `times, and PreCheck-equivalent fast lanes (where offered) cut roughly 15 minutes.`,
           },
         },
       ],
@@ -366,13 +456,15 @@ function run() {
 
   writeFileSync(indexPath, html);
 
-  // 2. One content page per airport.
+  // 2. One content page per airport: the 35 tuned profiles, plus every other
+  //    large airport in the long tail (honestly labelled "typical times" —
+  //    see LONG_TAIL_DEFAULTS above).
   const urls = [`${ORIGIN}/`];
-  for (const p of AIRPORT_PROFILES) {
-    const dir = join(DIST, 'airport', p.iata.toLowerCase());
+  for (const entry of ALL_PAGES) {
+    const dir = join(DIST, 'airport', entry.iata.toLowerCase());
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'index.html'), airportPage(p));
-    urls.push(`${ORIGIN}/airport/${p.iata.toLowerCase()}/`);
+    writeFileSync(join(dir, 'index.html'), airportPage(entry));
+    urls.push(`${ORIGIN}/airport/${entry.iata.toLowerCase()}/`);
   }
 
   // 3. Sitemap.
@@ -390,7 +482,10 @@ function run() {
   writeFileSync(join(DIST, 'sitemap.xml'), sitemap);
 
   patchCspForGmail();
-  console.log(`prerender: landing + ${AIRPORT_PROFILES.length} airport pages, ${urls.length} URLs in sitemap`);
+  console.log(
+    `prerender: landing + ${ALL_PAGES.length} airport pages ` +
+      `(${tunedEntries.length} tuned, ${longTailEntries.length} typical-times), ${urls.length} URLs in sitemap`,
+  );
 }
 
 /**

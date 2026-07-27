@@ -245,9 +245,31 @@ say so plainly in the commit message rather than asserting success.
 
 ## P3 — Reach
 
-- [ ] **Per-airport landing pages for the long tail.** We prerender 35; the
-      dataset now holds 3,271. Generate pages for at least the ~1,154 large
-      airports. This is the main organic discovery channel.
+- [x] **Per-airport landing pages for the long tail.** `scripts/prerender.mjs`
+      now generates a page for every airport `worldAirports.ts` classifies
+      `t: 'L'` (large) — 1,154 total: the 35 tuned profiles plus 1,119 more
+      built from the same `CLASS_DEFAULTS.L` the live app itself uses, kept
+      byte-for-byte identical on purpose so the static page and the running
+      app can never quote different "typical" numbers for the same untuned
+      airport. Every untuned page is labelled honestly: meta description,
+      lede (` · typical times`, the same suffix `AirportPicker.tsx` uses),
+      section heading, bullet list, and both FAQ JSON-LD answers all say the
+      numbers are size-class defaults, not a measurement of that airport —
+      never the tuned pages' "around X minutes at IATA" phrasing. "Other
+      airports" cross-links now prefer same-country neighbours over a fixed
+      US-hub list, so a long-tail page has real inbound links from other
+      pages a crawler already found, not just a sitemap entry. Sitemap grew
+      from 36 to 1,155 URLs. `npx tsc --noEmit` (pre-existing `baseUrl`
+      deprecation notice only, confirmed present on a clean `main` too, not
+      introduced here), `npm test` (224/224), and `npm run build` all pass;
+      build produces exactly 1,154 `dist/airport/<iata>/` directories in
+      ~8s, dist totals 19 MB. Spot-checked generated HTML for a tuned page
+      (SEA) and an untuned one (AAC, El Arish, Egypt) by reading the output
+      files directly — cannot verify rendering in an actual browser this
+      session. Pre-existing, unrelated: the `/?airport=IATA` query param on
+      every airport page's CTA link is not consumed anywhere in `App.tsx` on
+      `main` before this change either — not a regression, not fixed here,
+      left as a separate follow-up.
 
 - [x] **Rewrite the share text as a coordination artefact.** "Meet me, I'm
       leaving at 8:15" is useful to the *recipient*, which is why it gets sent.
