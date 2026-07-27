@@ -95,13 +95,33 @@
 
   body {
     @apply bg-background text-foreground antialiased;
+    /*
+      System fonts, deliberately — and no webfont.
+      The backlog said "self-host Inter". That was the wrong call for THIS
+      product. A subset Inter variable file is ~100 KB, and this app is opened
+      on airport wifi, in transit, and offline; its whole promise is being
+      instant and working with no network. On iOS the stack resolves to SF Pro,
+      which is already excellent and renders with zero bytes and zero FOUT.
+      Brand consistency is not worth a render-blocking download to someone
+      trying to find out whether they have time for coffee.
+    */
     font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
       "Helvetica Neue", Arial, sans-serif;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     min-height: 100dvh;
   }
 
-  /* The whole product is about numbers lining up. */
+  /*
+    The whole product is about numbers lining up.
+
+    Removed from here: font-feature-settings: "cv02" "cv03" "cv04" "cv11".
+    Those are Inter-specific CHARACTER VARIANTS. With no Inter loaded they were
+    inert on every platform — dead declarations that read as deliberate
+    typography and did nothing.
+
+    tabular-nums is different: it is a standard OpenType feature that SF Pro,
+    Segoe UI and Roboto all implement, so it genuinely works. It is what stops
+    the countdown jittering as the digits change.
+  */
   .tnum {
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.01em;
