@@ -126,6 +126,11 @@ function referenceDetailed(state: DetailedInput) {
   if (travelPreferences.hasClearPass) sec -= 15;
   if (travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry) sec -= 15;
   if (tripDetails.bagType === 'personal_item_only') sec -= 5;
+  // Deliberate: extra cabin bags are extra bins at the X-ray. First carry-on is
+  // already inside the airport's baseline figure; personal items count half.
+  const carryOns = Math.max(0, tripDetails.carryOnCount ?? (hasBags ? 0 : 1));
+  const personals = Math.max(0, tripDetails.personalItemCount ?? 0);
+  sec += Math.max(0, carryOns - 1) * 3 + Math.max(0, personals - 1) * 1.5;
   if (tripDetails.travelingWithKids) {
     if (tripDetails.kidsAges === 'infant') sec += 15;
     else if (tripDetails.kidsAges === 'toddler') sec += 20;
@@ -444,6 +449,17 @@ describe('estimateDetailed — parity with the reference model', () => {
             `${method}/parking=${needsParking}/${estimatedTravelTime}min`,
           );
         }
+      }
+    }
+  });
+
+  it('matches across cabin-bag counts', () => {
+    for (const carryOnCount of [0, 1, 2, 4]) {
+      for (const personalItemCount of [0, 1, 3]) {
+        assertParity(
+          baseDetailed({ tripDetails: { carryOnCount, personalItemCount } as never }),
+          `carryOn=${carryOnCount}/personal=${personalItemCount}`,
+        );
       }
     }
   });

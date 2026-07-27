@@ -12,7 +12,6 @@ import {
   type DetailedInput,
   type QuickInput,
   estimateQuick,
-  type BagType,
   type AirportFamiliarity,
   type KidsAges,
   type TransportMethod,
@@ -345,38 +344,56 @@ export function DetailedPlanner({
         />
       </Section>
 
-      <Section title="Bags">
-        <Field label="What are you bringing?">
-          <Segmented<BagType>
-            label="Bag type"
-            value={tripDetails.bagType}
-            onChange={(v) => setTrip({ bagType: v })}
-            options={[
-              { value: 'personal_item_only', label: 'Personal' },
-              { value: 'carry_on_only', label: 'Carry-on' },
-              { value: 'checked', label: 'Checked' },
-            ]}
+      <Section
+        title="Bags"
+        description="Count what you're actually carrying — a carry-on and a checked bag is the normal case, not a choice between them."
+      >
+        <Field label="Personal items" hint="Under the seat — handbag, laptop bag.">
+          <NumberStepper
+            label="personal items"
+            value={tripDetails.personalItemCount ?? 0}
+            onChange={(v) => setTrip({ personalItemCount: v })}
+            min={0}
+            max={6}
+            suffix={(tripDetails.personalItemCount ?? 0) === 1 ? 'item' : 'items'}
           />
         </Field>
-        {tripDetails.bagType === 'checked' ? (
-          <>
-            <Field label="How many checked bags?">
-              <NumberStepper
-                label="checked bags"
-                value={tripDetails.numberOfBags}
-                onChange={(v) => setTrip({ numberOfBags: v })}
-                min={1}
-                max={9}
-                suffix={tripDetails.numberOfBags === 1 ? 'bag' : 'bags'}
-              />
-            </Field>
-            <Toggle
-              label="Oversized or special items"
-              description="Skis, golf clubs, instruments, car seats."
-              checked={tripDetails.hasOversizedBags}
-              onChange={(v) => setTrip({ hasOversizedBags: v })}
-            />
-          </>
+        <Field label="Carry-on bags" hint="Overhead bin — each one is another tray at the X-ray.">
+          <NumberStepper
+            label="carry-on bags"
+            value={tripDetails.carryOnCount ?? 1}
+            onChange={(v) => setTrip({ carryOnCount: v })}
+            min={0}
+            max={6}
+            suffix={(tripDetails.carryOnCount ?? 1) === 1 ? 'bag' : 'bags'}
+          />
+        </Field>
+        <Field label="Checked bags" hint="These set the airline's bag-drop deadline.">
+          <NumberStepper
+            label="checked bags"
+            value={tripDetails.numberOfBags}
+            onChange={(v) =>
+              setTrip({
+                numberOfBags: v,
+                // bagType is derived now, never asked. Checked bags dominate
+                // because they bring a hard counter cutoff with them.
+                bagType: v > 0 ? 'checked'
+                  : (tripDetails.carryOnCount ?? 1) > 0 ? 'carry_on_only'
+                  : 'personal_item_only',
+              })
+            }
+            min={0}
+            max={9}
+            suffix={tripDetails.numberOfBags === 1 ? 'bag' : 'bags'}
+          />
+        </Field>
+        {tripDetails.numberOfBags > 0 ? (
+          <Toggle
+            label="Oversized or special items"
+            description="Skis, golf clubs, instruments, car seats."
+            checked={tripDetails.hasOversizedBags}
+            onChange={(v) => setTrip({ hasOversizedBags: v })}
+          />
         ) : null}
       </Section>
 

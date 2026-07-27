@@ -67,8 +67,26 @@ export interface AccessibilityNeeds {
 }
 
 export interface TripDetails {
+  /**
+   * Derived from the counts below, never asked for directly any more.
+   *
+   * A single enum could not describe the ordinary case of a carry-on AND a
+   * checked bag — the traveller had to pick the one that felt most true, and
+   * the model then priced only that one.
+   */
   bagType: BagType;
+  /** Checked bags. Drives the bag-drop leg and the T-45-ish counter cutoff. */
   numberOfBags: number;
+  /**
+   * Cabin bags, counted separately.
+   *
+   * Two people with "carry-on" can mean one backpack or a roller plus a laptop
+   * bag per person, and that is two more bins through the X-ray. Optional so
+   * trips saved before this existed still load.
+   */
+  carryOnCount?: number;
+  /** Personal items — under-seat only. Cheapest to screen. */
+  personalItemCount?: number;
   hasOversizedBags: boolean;
   isInternational: boolean;
   airportFamiliarity: AirportFamiliarity;

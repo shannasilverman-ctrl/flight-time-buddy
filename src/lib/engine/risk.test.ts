@@ -126,6 +126,27 @@ describe('riskProfile', () => {
     expect(mk('dropoff')).toBeLessThan(mk('public'));
   });
 
+  it('charges for extra cabin bags at the X-ray', () => {
+    // The old single enum described a family of four with eight bins exactly
+    // as it described one person with a backpack. Counts fix that, and the
+    // cost has to actually show up in the leave-by time.
+    const base = makeDefaultDetailedInput();
+    const leaveBy = (carryOnCount: number) =>
+      estimateDetailed({
+        ...base,
+        flightInfo: {
+          ...base.flightInfo,
+          departureDate: '2026-08-14', departureTime: '14:30', originAirportIata: 'SEA',
+        },
+        tripDetails: { ...base.tripDetails, carryOnCount },
+      }).leaveBy.getTime();
+
+    // More bins means leaving earlier.
+    expect(leaveBy(3)).toBeLessThan(leaveBy(1));
+    // And the first cabin bag is already in the airport's baseline figure.
+    expect(leaveBy(1)).toBe(leaveBy(0));
+  });
+
   it('handles a zero-length plan without dividing by zero', () => {
     const empty = estimateQuick({ departureDate: '', departureTime: '', bufferLevel: 3 });
     const r = riskProfile(empty);

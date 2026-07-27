@@ -365,6 +365,23 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
     kidsBuffer = applyMultiplier(kidsBuffer);
   }
 
+  /**
+   * Extra cabin bags cost time at the X-ray, not at the counter.
+   *
+   * The first cabin bag is already inside the airport's baseline security
+   * figure. Each additional one is another bin to load, push through and
+   * repack on the far side. Personal items are cheaper — they usually go in
+   * with the cabin bag rather than claiming a bin of their own — so they are
+   * counted at roughly half.
+   *
+   * This is why the old single-enum question was wrong: "carry-on" described a
+   * family of four with eight bins between them exactly as it described one
+   * person with a backpack.
+   */
+  const carryOns = Math.max(0, tripDetails.carryOnCount ?? (hasCheckedBags ? 0 : 1));
+  const personalItems = Math.max(0, tripDetails.personalItemCount ?? 0);
+  const extraBinMinutes = Math.max(0, carryOns - 1) * 3 + Math.max(0, personalItems - 1) * 1.5;
+
   let bagTime = 0;
   if (hasCheckedBags) {
     bagTime = 15 + (isIntl ? Math.round(intlExtra * 0.4) : 0);
@@ -382,6 +399,7 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
   if (travelPreferences.hasClearPass) securityTime -= 15;
   if (travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry) securityTime -= 15;
   if (tripDetails.bagType === 'personal_item_only') securityTime -= 5;
+  securityTime += extraBinMinutes;
   if (tripDetails.travelingWithKids) {
     if (tripDetails.kidsAges === 'infant') securityTime += 15;
     else if (tripDetails.kidsAges === 'toddler') securityTime += 20;
