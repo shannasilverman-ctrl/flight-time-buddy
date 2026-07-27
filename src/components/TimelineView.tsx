@@ -182,14 +182,17 @@ export function TimelineView({
   );
 
   const handleCopy = async () => {
-    const ok = await copyText(buildShareText(plan, flightNumber));
+    // Shares the odds for the leave time actually being sent (nudged,
+    // rounded) — riskProfile's default would price the un-nudged answer,
+    // which can be a different time than the one in the headline above it.
+    const ok = await copyText(buildShareText(plan, flightNumber, nudgeRiskValue));
     setCopied(ok);
     setShareMsg(ok ? 'Timeline copied to your clipboard.' : 'Could not copy — try sharing instead.');
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleShare = async () => {
-    const outcome = await shareTimeline(plan, flightNumber);
+    const outcome = await shareTimeline(plan, flightNumber, nudgeRiskValue);
     if (outcome === 'copied') setShareMsg('Timeline copied to your clipboard.');
     else if (outcome === 'shared') setShareMsg('Shared.');
     else setShareMsg(null);

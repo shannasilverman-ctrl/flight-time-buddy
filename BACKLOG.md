@@ -232,9 +232,25 @@ say so plainly in the commit message rather than asserting success.
       dataset now holds 3,271. Generate pages for at least the ~1,154 large
       airports. This is the main organic discovery channel.
 
-- [ ] **Rewrite the share text as a coordination artefact.** "Meet me, I'm
+- [x] **Rewrite the share text as a coordination artefact.** "Meet me, I'm
       leaving at 8:15" is useful to the *recipient*, which is why it gets sent.
       Include the leave time, airport, and a compact dot row.
+      Shipped in `src/lib/share.ts`: the headline is now `Leaving for SEA at
+      2:25 PM — Flight AA100` followed by a ●/○ dot row on the SAME 20-dot
+      scale as the in-app quantile plot (`QUANTILE_DOT_COUNT` in `risk.ts`),
+      so a screenshot and a forwarded text never disagree. The full
+      step-by-step itinerary moved from the headline to an optional tail —
+      the recipient isn't the traveller and doesn't need the bag-drop/
+      security/drive breakdown. `buildShareText` takes an optional `risk`
+      override because `TimelineView` shares a nudged, rounded leave-by whose
+      odds differ from `riskProfile(result).recommended` (which prices the
+      un-nudged answer); omitting it falls back to that recommended risk,
+      correct exactly when there's no nudge. Pure text generation, no UI
+      restructuring — unit-tested in `export.test.ts` (dot count, airport
+      clause, risk override), `npx tsc --noEmit` and `npm run build` both
+      clean. No browser available this session to see the actual iOS/Android
+      share sheet or SMS rendering of the ● / ○ glyphs — flagging that as
+      unverified, not asserting it renders correctly.
 
 - [ ] **Infer travel time instead of defaulting to 30 minutes.** Calibrated
       heuristic from 12 measured city→airport pairs: circuity median **1.30**,

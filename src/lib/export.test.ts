@@ -8,6 +8,7 @@ import { buildIcs, formatClock } from './ics';
 import { buildShareText } from './share';
 import { partitionTrips, type SavedTrip } from './storage';
 import { estimateQuick, estimateDetailed, makeDefaultDetailedInput } from './engine';
+import { displayLeaveBy, quantileMakeCount, riskProfile, QUANTILE_DOT_COUNT } from './engine/risk';
 
 const sample = () =>
   estimateQuick({
@@ -133,12 +134,43 @@ describe('buildIcs', () => {
 });
 
 describe('buildShareText', () => {
-  it('leads with the leave-by time, before the departure line', () => {
+  it('leads with "Leaving ... at <time>", before the departure line', () => {
     const result = sample();
     const text = buildShareText(result);
-    expect(text).toContain(`Leave by ${formatClock(result.leaveBy)}`);
-    // The departure entry is the timestamped line, not the "Departure plan" header.
-    expect(text.indexOf('Leave by')).toBeLessThan(text.indexOf('2:30 PM  Departure'));
+    expect(text.startsWith(`Leaving for SEA at ${formatClock(displayLeaveBy(result).at)}`)).toBe(true);
+    // The departure entry is the timestamped line, not a header.
+    expect(text.indexOf('Leaving')).toBeLessThan(text.indexOf('2:30 PM  Departure'));
+  });
+
+  it('omits the airport clause when no airport was chosen', () => {
+    const noAirport = estimateQuick({
+      departureDate: '2026-08-14',
+      departureTime: '14:30',
+      bufferLevel: 3,
+    });
+    const text = buildShareText(noAirport);
+    expect(text.startsWith(`Leaving at ${formatClock(displayLeaveBy(noAirport).at)}`)).toBe(true);
+    expect(text).not.toContain(' for ');
+  });
+
+  it('leads with a dot row on the same 20-dot scale as the in-app quantile plot', () => {
+    const result = sample();
+    const text = buildShareText(result);
+    const makeCount = quantileMakeCount(riskProfile(result).recommended.risk);
+    const expectedRow = '●'.repeat(makeCount) + '○'.repeat(QUANTILE_DOT_COUNT - makeCount);
+    expect(text).toContain(expectedRow);
+    expect(text).toContain(`${makeCount}/${QUANTILE_DOT_COUNT} odds of making it`);
+  });
+
+  it('prices the odds for an overridden risk, not the un-nudged recommendation', () => {
+    const result = sample();
+    // A risk far worse than the plan's own — as if this is a plan nudged
+    // much later than the recommendation — must change the dot count.
+    const text = buildShareText(result, undefined, 0.45);
+    expect(text).toContain(`${quantileMakeCount(0.45)}/${QUANTILE_DOT_COUNT} odds of making it`);
+    expect(text).not.toContain(
+      `${quantileMakeCount(riskProfile(result).recommended.risk)}/${QUANTILE_DOT_COUNT} odds of making it`,
+    );
   });
 
   it('lists every step and the departure', () => {
