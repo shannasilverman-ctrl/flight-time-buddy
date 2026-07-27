@@ -56,16 +56,29 @@ export function urgencyFor(result: TimelineResult, now: Date): Urgency {
 }
 
 /** Headline and guidance for the states where something has already closed. */
-export function urgencyCopy(u: Urgency): { title: string; detail: string } | null {
+export function urgencyCopy(
+  u: Urgency,
+): { eyebrow: string; title: string; detail: string } | null {
   switch (u.kind) {
     case 'gate-closed':
       return {
+        /*
+         * Both terminal states shared one eyebrow: "Do not set off yet". For a
+         * closed gate that understates it — there is no "yet", the flight has
+         * gone. For a closed BAG DROP it was the opposite of the correct
+         * instruction: the gate is still open, leave-by was ~2h20 before
+         * departure and bag drop is ~45 min before it, so by the time bag drop
+         * shuts the traveller should already be moving. Telling them to wait
+         * could cost them a flight they could still catch.
+         */
+        eyebrow: "Stop — don't travel",
         title: 'This flight has gone',
         detail:
           'The gate closed already. Getting to the airport will not change that — contact your airline about the next flight before you travel.',
       };
     case 'bag-drop-closed':
       return {
+        eyebrow: 'Go now, without the checked bag',
         title: 'Bag drop has closed',
         detail:
           'You may still make the flight with a carry-on only, but your checked bag will not travel. Call your airline before setting off.',

@@ -125,6 +125,34 @@ export function TimelineView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [plan, countdown.minutesUntil],
   );
+
+  /**
+   * What a screen reader should hear, and when.
+   *
+   * Only at thresholds a traveller would act on — never on every tick. The
+   * string is stable between thresholds, so the live region does not fire.
+   */
+  const countdownAnnouncement = useMemo(() => {
+    if (closed) return '';
+    const m = countdown.minutesUntil;
+    if (!Number.isFinite(m)) return '';
+    if (m <= 0) return 'Time to leave now.';
+    if (m <= 1) return 'Under a minute until you should leave.';
+    /*
+     * "UNDER n minutes", never "n minutes".
+     *
+     * The first cut named the threshold bucket directly, so with 1m 07s left on
+     * screen it announced "3 minutes until you should leave" — overstating the
+     * time remaining, which is the one direction that costs a flight. Phrasing
+     * the bucket as an upper bound is true at every point inside it and still
+     * changes only when a threshold is crossed, so the live region stays quiet.
+     */
+    for (const t of [3, 5, 10, 15, 30, 60]) {
+      if (m <= t) return `Under ${t} minutes until you should leave.`;
+    }
+    return '';
+  }, [countdown.minutesUntil, closed]);
+
   const urgent = countdown.phase === 'now' || countdown.phase === 'late';
   useWakeLock(countdown.phase === 'imminent' || countdown.phase === 'now');
   /** False when we fell back to the conservative default carrier. */
@@ -225,7 +253,17 @@ export function TimelineView({
         </div>
 
         <div className="space-y-4 px-5 py-6">
-          <div aria-live="polite" aria-atomic="true">
+          {/*
+            NOT a live region.
+
+            With aria-atomic="true" this re-announced the ENTIRE hero on every
+            tick — "Leave in 12m 23s that's 9:05 AM", then "12m 11s", measured
+            at 7-8 full re-reads in 11 seconds, for the whole final 15 minutes.
+            The tick rate is deliberate (1s inside the imminent window) so the
+            visible clock is right; it is the ANNOUNCEMENT that has to be
+            rationed. Thresholds are announced separately below.
+          */}
+          <div>
             {/* THE COUNTDOWN IS THE HERO.
                 This screen used to lead with a static clock time at 52px and
                 bury the live countdown at 18px in a corner above it — the
@@ -233,7 +271,7 @@ export function TimelineView({
                 down; the countdown is what you actually watch. */}
             <h2 className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
               {closed
-                ? 'Do not set off yet'
+                ? closed.eyebrow
                 : countdown.phase === 'late'
                 ? 'You should have left'
                 : countdown.phase === 'now'
@@ -376,7 +414,15 @@ export function TimelineView({
           </div>
 
           {/* Price the risk instead of just asserting a time. Travellers
-              over-arrive because nobody tells them what the slack is worth. */}
+              over-arrive because nobody tells them what the slack is worth.
+
+              Hidden entirely once a hard deadline has passed. Beneath a heading
+              reading "This flight has gone", this table was still offering
+              "If you'd rather leave — 7:10 / 6:50 / 6:25 AM", every one of them
+              in the past, alongside "leave at 6:50 and you make it in 19 of
+              these 20". The hero told the truth and everything under it kept
+              selling the flight. */}
+          {closed ? null : (
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               If you'd rather leave
@@ -469,6 +515,7 @@ export function TimelineView({
               </p>
             </div>
           </div>
+          )}
 
           {/* The hard deadlines. These are the numbers that actually make
               people miss flights, so they get their own block rather than
@@ -596,8 +643,13 @@ export function TimelineView({
         </button>
       </div>
 
+      {/* One quiet channel for everything a screen reader should hear:
+          share results, and the countdown at thresholds only. */}
       <div aria-live="polite" className="sr-only">
         {shareMsg}
+      </div>
+      <div aria-live="polite" className="sr-only">
+        {countdownAnnouncement}
       </div>
       {shareMsg ? (
         <p className="text-center text-xs text-muted-foreground">{shareMsg}</p>
@@ -606,7 +658,11 @@ export function TimelineView({
       {onSave ? (
         <button
           type="button"
-          className={cn('w-full', saved ? 'btn-ghost' : 'btn-accent')}
+          /* btn-accent is the urgency fill. Under "This flight has gone" it
+             made "Save this trip" the most saturated thing on the page —
+             rgb(255,119,82) — which is the app cheerfully selling a departed
+             flight. Demoted to a quiet control in the terminal states. */
+          className={cn('w-full', saved || closed ? 'btn-ghost' : 'btn-accent')}
           onClick={onSave}
           disabled={saved}
         >
