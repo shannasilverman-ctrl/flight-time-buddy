@@ -196,6 +196,7 @@ describe('partitionTrips', () => {
     originAirportIata: null,
     createdAt: departsAt,
     input: { departureDate: '2026-08-14', departureTime: '14:30', bufferLevel: 3 },
+    nudgeMinutes: 0,
   });
 
   it('splits on the reference time, not the wall clock', () => {

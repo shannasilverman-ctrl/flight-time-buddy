@@ -338,3 +338,68 @@ export function floorToFive(d: Date): Date {
   out.setSeconds(0, 0);
   return out;
 }
+
+/**
+ * Manual nudge on the leave-by time.
+ *
+ * Dietvorst, Simmons & Massey (*Management Science*, 2018) found willingness
+ * to follow an algorithm's forecast rose from 32% to 76% once people could
+ * adjust it by hand — and that capping the adjustment at ±2 min performed
+ * almost as well as ±10 (68% vs 71%). People want SOME say over the answer,
+ * not to override it. ±10 here is the generous end of what that study found
+ * necessary, not an arbitrary round number.
+ *
+ * This is a display-layer translation, not a re-estimate, and it must never
+ * touch estimate.ts: the model's own answer is unchanged, the traveller is
+ * just sliding their personal plan a few minutes off of it. Gate close, bag
+ * drop and departure are the airline's facts and do not move.
+ */
+export const NUDGE_CAP_MIN = 10;
+
+/**
+ * Maximum minutes the leave-by can be nudged LATER and still reach the gate.
+ *
+ * A nudge is not exempt from the deadline it is adjusting against — it shares
+ * the same headroom `hasTighterOption` already checks. At a bag-drop-bound
+ * plan that headroom is zero: there is no grace period at the counter.
+ */
+export function maxLaterNudgeMinutes(result: TimelineResult): number {
+  return Math.min(NUDGE_CAP_MIN, schedulableHeadroomMinutes(result));
+}
+
+/** Clamp a raw nudge request to the cap and to what the schedule can absorb. */
+export function clampNudgeMinutes(result: TimelineResult, minutes: number): number {
+  if (!Number.isFinite(minutes)) return 0;
+  const maxLater = maxLaterNudgeMinutes(result);
+  return Math.round(Math.max(-NUDGE_CAP_MIN, Math.min(maxLater, minutes)));
+}
+
+/**
+ * Odds of a plan nudged by this many minutes.
+ *
+ * Reuses `riskForSlack` exactly as the tighter/safer rows do: leaving later
+ * spends slack one-for-one, leaving earlier buys more of it. A nudge is
+ * priced the same way any other departure from the recommendation is.
+ */
+export function nudgeRisk(result: TimelineResult, minutes: number): number {
+  return riskForSlack(result, -clampNudgeMinutes(result, minutes));
+}
+
+/**
+ * Apply the nudge to the whole plan.
+ *
+ * Every step's absolute time shifts along with the leave-by, by the same
+ * amount, so the walked timeline still reconciles with the headline figure —
+ * the one arithmetic a traveller must be able to check by eye.
+ */
+export function applyNudge(result: TimelineResult, minutes: number): TimelineResult {
+  const clamped = clampNudgeMinutes(result, minutes);
+  if (!clamped) return result;
+  const shiftMs = clamped * 60000;
+  return {
+    ...result,
+    leaveBy: new Date(result.leaveBy.getTime() + shiftMs),
+    totalMinutes: result.totalMinutes - clamped,
+    steps: result.steps.map((s) => ({ ...s, at: new Date(s.at.getTime() + shiftMs) })),
+  };
+}

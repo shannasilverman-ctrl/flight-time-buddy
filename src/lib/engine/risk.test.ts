@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { riskProfile, describeRisk, displayLeaveBy, spreadMinutes } from './risk';
+import {
+  riskProfile, describeRisk, displayLeaveBy, spreadMinutes,
+  applyNudge, clampNudgeMinutes, maxLaterNudgeMinutes, nudgeRisk, NUDGE_CAP_MIN,
+} from './risk';
 import { estimateQuick, estimateDetailed } from './estimate';
 import { makeDefaultDetailedInput } from './defaults';
 
@@ -220,5 +223,95 @@ describe('describeRisk', () => {
     expect(describeRisk(0.3)).toBe('worse than 1 in 3');
     expect(describeRisk(0.2)).toBe('about 1 in 3');   // true 1-in-5, labelled worse
     expect(describeRisk(0.12)).toBe('about 1 in 6');  // true 1-in-8, labelled worse
+  });
+});
+
+describe('nudge', () => {
+  it('caps a raw request at ±10 minutes', () => {
+    const r = sample();
+    expect(clampNudgeMinutes(r, 1000)).toBeLessThanOrEqual(NUDGE_CAP_MIN);
+    expect(clampNudgeMinutes(r, -1000)).toBe(-NUDGE_CAP_MIN);
+  });
+
+  it('rejects non-finite input rather than propagating NaN', () => {
+    const r = sample();
+    expect(clampNudgeMinutes(r, NaN)).toBe(0);
+    expect(clampNudgeMinutes(r, Infinity)).toBeLessThanOrEqual(NUDGE_CAP_MIN);
+  });
+
+  it('allows no later nudge at all when bag drop is the binding constraint', () => {
+    // A bag counter simply closes — there is no grace period to nudge into,
+    // same as the existing "no room to leave later" framing for `tighter`.
+    const r = estimateDetailed({
+      ...makeDefaultDetailedInput(),
+      flightInfo: {
+        flightNumber: 'AA100', departureDate: '2026-08-14', departureTime: '14:30',
+        originAirportIata: 'SFO',
+      },
+      tripDetails: {
+        ...makeDefaultDetailedInput().tripDetails,
+        bagType: 'checked', numberOfBags: 1, isInternational: true,
+      },
+    });
+    expect(r.binding).toBe('bag-drop');
+    expect(maxLaterNudgeMinutes(r)).toBe(0);
+    expect(clampNudgeMinutes(r, 10)).toBe(0);
+    // Leaving earlier is still fine — it only tightens a hard deadline.
+    expect(clampNudgeMinutes(r, -10)).toBe(-10);
+  });
+
+  it('shifts the whole timeline by the same amount, so it still reconciles', () => {
+    const r = sample();
+    for (const minutes of [-10, -3, 0, 3, 10]) {
+      const nudged = applyNudge(r, minutes);
+      const clamped = clampNudgeMinutes(r, minutes);
+      expect(nudged.leaveBy.getTime() - r.leaveBy.getTime()).toBe(clamped * 60000);
+      expect(nudged.steps.length).toBe(r.steps.length);
+      for (let i = 0; i < r.steps.length; i++) {
+        expect(nudged.steps[i].at.getTime() - r.steps[i].at.getTime()).toBe(clamped * 60000);
+        expect(nudged.steps[i].duration).toBe(r.steps[i].duration);
+      }
+      // Door-to-departure minutes must still equal departsAt − leaveBy.
+      expect(nudged.totalMinutes).toBe(
+        Math.round((nudged.departsAt.getTime() - nudged.leaveBy.getTime()) / 60000),
+      );
+    }
+  });
+
+  it('leaves the plan untouched at zero nudge', () => {
+    const r = sample();
+    const nudged = applyNudge(r, 0);
+    expect(nudged.leaveBy.getTime()).toBe(r.leaveBy.getTime());
+    expect(nudged.totalMinutes).toBe(r.totalMinutes);
+  });
+
+  it('never moves the fixed schedule facts — only the personal plan', () => {
+    const r = sample();
+    const nudged = applyNudge(r, 5);
+    expect(nudged.departsAt.getTime()).toBe(r.departsAt.getTime());
+    expect(nudged.gateCloseAt.getTime()).toBe(r.gateCloseAt.getTime());
+    expect(nudged.boardingAt.getTime()).toBe(r.boardingAt.getTime());
+  });
+
+  it('prices a later nudge as riskier and an earlier one as safer', () => {
+    // Same mechanism as tighter/safer: spending slack raises risk one-for-one.
+    const r = sample();
+    const base = nudgeRisk(r, 0);
+    expect(nudgeRisk(r, 5)).toBeGreaterThan(base);
+    expect(nudgeRisk(r, -5)).toBeLessThan(base);
+  });
+
+  it('agrees with riskProfile at zero nudge', () => {
+    const r = sample();
+    expect(nudgeRisk(r, 0)).toBe(riskProfile(r).recommended.risk);
+  });
+
+  it('keeps every nudge risk inside the same sane band as the other options', () => {
+    const r = sample();
+    for (const minutes of [-10, -5, 0, 5, 10]) {
+      const p = nudgeRisk(r, minutes);
+      expect(p).toBeGreaterThan(0);
+      expect(p).toBeLessThanOrEqual(0.5);
+    }
   });
 });

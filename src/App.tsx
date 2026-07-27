@@ -72,6 +72,9 @@ export default function App() {
   const [resultFlightNumber, setResultFlightNumber] = useState<string>('');
   const [trips, setTrips] = useState<SavedTrip[]>(() => loadTrips());
   const [savedThis, setSavedThis] = useState(false);
+  // ±10 min manual adjustment on top of the computed plan. Reset on every
+  // fresh estimate; restored per trip when reopening a saved one.
+  const [nudgeMinutes, setNudgeMinutes] = useState(0);
 
   // --- theme --------------------------------------------------------------
   useEffect(() => {
@@ -165,6 +168,7 @@ export default function App() {
     setResult(r);
     setResultFlightNumber('');
     setSavedThis(false);
+    setNudgeMinutes(0);
     setView('result');
     focusResult(r);
     savePreferences({
@@ -179,6 +183,7 @@ export default function App() {
     setResult(r);
     setResultFlightNumber(detailed.flightInfo.flightNumber);
     setSavedThis(false);
+    setNudgeMinutes(0);
     setView('result');
     focusResult(r);
     savePreferences({
@@ -211,13 +216,14 @@ export default function App() {
       flightNumber: resultFlightNumber || null,
       originAirportIata: iata,
       input: mode === 'quick' ? quick : detailed,
+      nudgeMinutes,
     });
 
     if (record) {
       setTrips(loadTrips());
       setSavedThis(true);
     }
-  }, [result, resultFlightNumber, mode, quick, detailed]);
+  }, [result, resultFlightNumber, mode, quick, detailed, nudgeMinutes]);
 
   const openTrip = useCallback((trip: SavedTrip) => {
     if (trip.mode === 'quick') {
@@ -233,6 +239,7 @@ export default function App() {
       setResult(estimateDetailed(input));
       setResultFlightNumber(input.flightInfo.flightNumber);
     }
+    setNudgeMinutes(trip.nudgeMinutes ?? 0);
     setSavedThis(true);
     setView('result');
     window.scrollTo({ top: 0 });
@@ -387,6 +394,8 @@ export default function App() {
             onEdit={() => setView('plan')}
             onSave={handleSave}
             saved={savedThis}
+            nudgeMinutes={nudgeMinutes}
+            onNudgeChange={setNudgeMinutes}
             note={
               mode === 'quick'
                 ? 'Quick estimate. Switch to Detailed for bags, kids, PreCheck, and accessibility.'

@@ -2,12 +2,13 @@ import { useState } from 'react';
 import {
   Home, Car, ParkingCircle, Plane, ShieldCheck, Luggage, Coffee, Clock,
   Baby, Accessibility, Dog, Copy, Share2, CalendarPlus, Check, MapPin,
-  Bookmark, BookmarkCheck, Pencil, AlertTriangle,
+  Bookmark, BookmarkCheck, Pencil, AlertTriangle, Minus, Plus,
 } from 'lucide-react';
 import { useMemo } from 'react';
 import type { StepIcon, TimelineResult } from '@/lib/engine';
 import {
   riskProfile, describeRisk, hasTighterOption, displayLeaveBy, shouldRound, floorToFive,
+  applyNudge, clampNudgeMinutes, maxLaterNudgeMinutes, nudgeRisk, NUDGE_CAP_MIN,
 } from '@/lib/engine/risk';
 import { useCountdown, useWakeLock } from './Countdown';
 import { formatCountdown } from '@/lib/countdown';
@@ -44,6 +45,8 @@ export function TimelineView({
   onSave,
   saved,
   note,
+  nudgeMinutes = 0,
+  onNudgeChange,
 }: {
   result: TimelineResult;
   flightNumber?: string;
@@ -51,12 +54,28 @@ export function TimelineView({
   onSave?: () => void;
   saved?: boolean;
   note?: string;
+  /** Manual ±10 min adjustment on top of the computed plan. */
+  nudgeMinutes?: number;
+  onNudgeChange?: (minutes: number) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
+  /**
+   * The nudge is a display-layer translation of the whole plan (see
+   * `applyNudge`), never a re-estimate. Everything the traveller actually
+   * acts on — the hero, the walked timeline, the calendar file, the share
+   * text — reads from `plan`. The risk framing below stays anchored to the
+   * model's own, un-nudged recommendation, since that is a different
+   * question ("what does OUR answer look like relative to safer/riskier
+   * alternatives") from "where did the traveller personally move it".
+   */
+  const clampedNudge = useMemo(() => clampNudgeMinutes(result, nudgeMinutes), [result, nudgeMinutes]);
+  const maxLaterNudge = useMemo(() => maxLaterNudgeMinutes(result), [result]);
+  const nudgeRiskValue = useMemo(() => nudgeRisk(result, nudgeMinutes), [result, nudgeMinutes]);
+  const plan = useMemo(() => applyNudge(result, nudgeMinutes), [result, nudgeMinutes]);
   const risk = useMemo(() => riskProfile(result), [result]);
   const showTighter = useMemo(() => hasTighterOption(result), [result]);
-  const shown = useMemo(() => displayLeaveBy(result), [result]);
+  const shown = useMemo(() => displayLeaveBy(plan), [plan]);
   /**
    * The alternatives must be rounded on the same rule as the hero, or the
    * screen contradicts itself — the headline said 10:00 while the row beneath
@@ -66,7 +85,7 @@ export function TimelineView({
     const on = shouldRound(result);
     return (d: Date) => (on ? floorToFive(d) : d);
   }, [result]);
-  const countdown = useCountdown(result.leaveBy);
+  const countdown = useCountdown(plan.leaveBy);
   const urgent = countdown.phase === 'now' || countdown.phase === 'late';
   useWakeLock(countdown.phase === 'imminent' || countdown.phase === 'now');
   /** False when we fell back to the conservative default carrier. */
@@ -106,7 +125,7 @@ export function TimelineView({
   });
 
   const leavesOnEarlierDay =
-    result.leaveBy.toDateString() !== result.departsAt.toDateString();
+    plan.leaveBy.toDateString() !== result.departsAt.toDateString();
 
   /**
    * The two legs between reaching the gate and wheels-up.
@@ -115,7 +134,7 @@ export function TimelineView({
    * flight leaves later still. Rendering these explicitly is what makes the
    * column add up to the headline figure.
    */
-  const lastStep = result.steps[result.steps.length - 1];
+  const lastStep = plan.steps[plan.steps.length - 1];
   const atGate = new Date(lastStep.at.getTime() + lastStep.duration * 60000);
   const gateWaitMinutes = Math.max(
     0,
@@ -127,14 +146,14 @@ export function TimelineView({
   );
 
   const handleCopy = async () => {
-    const ok = await copyText(buildShareText(result, flightNumber));
+    const ok = await copyText(buildShareText(plan, flightNumber));
     setCopied(ok);
     setShareMsg(ok ? 'Timeline copied to your clipboard.' : 'Could not copy — try sharing instead.');
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleShare = async () => {
-    const outcome = await shareTimeline(result, flightNumber);
+    const outcome = await shareTimeline(plan, flightNumber);
     if (outcome === 'copied') setShareMsg('Timeline copied to your clipboard.');
     else if (outcome === 'shared') setShareMsg('Shared.');
     else setShareMsg(null);
@@ -203,6 +222,47 @@ export function TimelineView({
             ) : null}
           </div>
 
+          {/* A small, capped nudge — not a free-running control.
+              Dietvorst, Simmons & Massey (Management Science, 2018):
+              willingness to follow an algorithm rose 32% → 76% once people
+              could adjust it slightly, and ±2 min performed almost as well
+              as ±10. People want some say, not to override the answer. */}
+          {onNudgeChange && !urgent ? (
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/60 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-foreground">Feels early or late?</p>
+                <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground" aria-live="polite">
+                  {clampedNudge === 0
+                    ? `Nudge it up to ${NUDGE_CAP_MIN} min either way.`
+                    : `${Math.abs(clampedNudge)} min ${clampedNudge > 0 ? 'later' : 'earlier'} than our answer · ${describeRisk(nudgeRiskValue)} of rushing`}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  className="btn-quiet h-11 w-11 !px-0"
+                  onClick={() => onNudgeChange(clampedNudge - 1)}
+                  disabled={clampedNudge <= -NUDGE_CAP_MIN}
+                  aria-label="Leave one minute earlier"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <span className="tnum w-9 shrink-0 text-center text-sm font-bold text-foreground">
+                  {clampedNudge > 0 ? `+${clampedNudge}` : clampedNudge}
+                </span>
+                <button
+                  type="button"
+                  className="btn-quiet h-11 w-11 !px-0"
+                  onClick={() => onNudgeChange(clampedNudge + 1)}
+                  disabled={clampedNudge >= maxLaterNudge}
+                  aria-label="Leave one minute later"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-4 text-sm">
             <span className="text-muted-foreground">
               Departure{' '}
@@ -216,7 +276,7 @@ export function TimelineView({
                   disagree with the steps below it by up to 72 minutes. */}
               Door to departure{' '}
               <span className="tnum font-semibold text-foreground">
-                {formatDuration(result.totalMinutes)}
+                {formatDuration(plan.totalMinutes)}
               </span>
             </span>
           </div>
@@ -408,7 +468,7 @@ export function TimelineView({
         <button
           type="button"
           className="btn-ghost"
-          onClick={() => downloadIcs(result, { flightNumber })}
+          onClick={() => downloadIcs(plan, { flightNumber })}
         >
           <CalendarPlus className="h-4 w-4" />
           Calendar
@@ -445,7 +505,7 @@ export function TimelineView({
       <section className="card p-5">
         <h2 className="mb-4 text-base font-semibold text-foreground">Your plan</h2>
         <ol className="relative">
-          {result.steps.map((step, i) => {
+          {plan.steps.map((step, i) => {
             const Icon = ICONS[step.icon] ?? Clock;
             const isFirst = i === 0;
             return (

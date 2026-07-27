@@ -42,7 +42,7 @@ say so plainly in the commit message rather than asserting success.
       precision only when it is narrow. File: `src/lib/engine/risk.ts` exposes
       the spread already.
 
-- [ ] **Add a capped ±10 minute nudge to the leave-by time.** Dietvorst,
+- [x] **Add a capped ±10 minute nudge to the leave-by time.** Dietvorst,
       Simmons & Massey (*Management Science* 2018): willingness to use an
       algorithm rose from **32% → 76%** when people could adjust it slightly,
       and capping the adjustment at ±2 min performed as well as ±10 (68% vs

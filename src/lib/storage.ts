@@ -24,6 +24,13 @@ export interface SavedTrip {
   originAirportIata: string | null;
   createdAt: string;
   input: QuickInput | DetailedInput;
+  /**
+   * Manual ±10 min adjustment to the computed leave-by, applied on top of the
+   * plan (see `applyNudge` in the engine). Remembered per trip, not globally
+   * — a traveller who nudges one flight later isn't saying they always want
+   * to.
+   */
+  nudgeMinutes: number;
 }
 
 /** Remembered answers so a returning traveller re-enters as little as possible. */
@@ -106,6 +113,12 @@ function isUsableTrip(t: unknown): t is SavedTrip {
     if (m === undefined) continue;
     if (typeof m !== 'number' || !Number.isFinite(m) || m < 0 || m > 24 * 60) return false;
   }
+
+  // Trips saved before the nudge feature shipped simply lack the field.
+  const nudge = (trip as { nudgeMinutes?: unknown }).nudgeMinutes;
+  if (nudge !== undefined) {
+    if (typeof nudge !== 'number' || !Number.isFinite(nudge) || Math.abs(nudge) > 10) return false;
+  }
   return true;
 }
 
@@ -114,6 +127,7 @@ export function loadTrips(): SavedTrip[] {
   if (!Array.isArray(trips)) return [];
   return trips
     .filter(isUsableTrip)
+    .map((t) => ({ ...t, nudgeMinutes: t.nudgeMinutes ?? 0 }))
     .sort((a, b) => new Date(a.departsAt).getTime() - new Date(b.departsAt).getTime());
 }
 
