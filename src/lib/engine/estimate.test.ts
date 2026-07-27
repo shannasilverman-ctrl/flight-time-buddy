@@ -164,7 +164,9 @@ function referenceDetailed(state: DetailedInput) {
   const famWalk = tripDetails.airportFamiliarity === 'first_time' ? walkToGate + 5
                 : tripDetails.airportFamiliarity === 'occasional' ? walkToGate
                 : Math.max(8, walkToGate - 3);
-  const gate = mul(famWalk);
+  // Deliberate: gate-checking happens AT the gate. Stroller 5, car seat 4 each.
+  const gateCheck = (tripDetails.hasStroller ? 5 : 0) + Math.max(0, tripDetails.carSeatCount ?? 0) * 4;
+  const gate = mul(famWalk + gateCheck);
 
   const durations = [travel, parking, arrive, kids, chair, bags, sec, gate].filter((d, i) =>
     // parking/kids/chair/bags are conditionally present
@@ -481,6 +483,22 @@ describe('estimateDetailed — parity with the reference model', () => {
         assertParity(
           baseDetailed({ tripDetails: { carryOnCount, personalItemCount } as never }),
           `carryOn=${carryOnCount}/personal=${personalItemCount}`,
+        );
+      }
+    }
+  });
+
+  it('matches across stroller and car-seat combinations', () => {
+    for (const hasStroller of [false, true]) {
+      for (const carSeatCount of [0, 1, 3]) {
+        assertParity(
+          baseDetailed({
+            tripDetails: {
+              travelingWithKids: true, numberOfKids: 2, kidsAges: 'toddler',
+              hasStroller, carSeatCount,
+            } as never,
+          }),
+          `stroller=${hasStroller}/carSeats=${carSeatCount}`,
         );
       }
     }

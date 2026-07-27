@@ -95,6 +95,14 @@ export interface TripDetails {
   kidsAges: KidsAges;
   hasStroller: boolean;
   /**
+   * Car seats travelling with you.
+   *
+   * They do not vanish at the kerb: each one is either checked at the counter
+   * or gate-checked, and gate-checking means tagging it and handing it over at
+   * the jet bridge rather than simply walking on.
+   */
+  carSeatCount?: number;
+  /**
    * A car seat is bulky enough that it can't go through the X-ray folded
    * like a stroller — hand inspection, same lane. Optional so trips saved
    * before this existed still load.

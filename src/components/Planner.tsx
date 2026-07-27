@@ -468,9 +468,20 @@ export function DetailedPlanner({
             </Field>
             <Toggle
               label="Bringing a stroller"
+              description="Wheeled to the jet bridge, then collapsed, tagged and handed over."
               checked={tripDetails.hasStroller}
               onChange={(v) => setTrip({ hasStroller: v })}
             />
+            <Field label="Car seats" hint="Checked at the counter or tagged at the gate.">
+              <NumberStepper
+                label="car seats"
+                value={tripDetails.carSeatCount ?? 0}
+                onChange={(v) => setTrip({ carSeatCount: v })}
+                min={0}
+                max={4}
+                suffix={(tripDetails.carSeatCount ?? 0) === 1 ? 'seat' : 'seats'}
+              />
+            </Field>
             <Toggle
               label="Bringing a car seat"
               checked={tripDetails.hasCarSeat ?? false}

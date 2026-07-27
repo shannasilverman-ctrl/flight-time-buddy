@@ -431,7 +431,25 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
     tripDetails.airportFamiliarity === 'first_time' ? walkToGate + 5
     : tripDetails.airportFamiliarity === 'occasional' ? walkToGate
     : Math.max(8, walkToGate - 3);
-  const gateBuffer = applyMultiplier(familiarityWalk);
+  /**
+   * Gate-checking costs time AT THE GATE, which is where it actually happens.
+   *
+   * A stroller is wheeled to the jet bridge, collapsed, tagged and handed over;
+   * a car seat has to be tagged too. Neither is captured by the security
+   * adjustment above, which prices getting the thing through the X-ray, not
+   * surrendering it afterwards.
+   *
+   * Deliberately NOT modelled: a lap infant forcing a check-in counter visit
+   * and so making the bag-drop cutoff bind with no checked bags. That was the
+   * hypothesis, and the evidence did not support it as a general rule —
+   * American allows adding a lap infant online and Southwest allows it at a
+   * kiosk. It may hold for some international itineraries, but not tightly
+   * enough to source, and inventing a constraint would move real people's
+   * leave-by times on a guess.
+   */
+  const gateCheckMinutes =
+    (tripDetails.hasStroller ? 5 : 0) + Math.max(0, tripDetails.carSeatCount ?? 0) * 4;
+  const gateBuffer = applyMultiplier(familiarityWalk + gateCheckMinutes);
 
   let securityDescription = travelPreferences.hasPreCheck
     ? 'PreCheck lane'
