@@ -9,25 +9,47 @@ was measured, not estimated.
 
 ---
 
-## Unmerged branch: `overnight/merge-planner-modes`
+## Unmerged branch: `overnight/merge-planner-modes` — now stale, needs a decision
 
 Implements the first P1 item below ("Delete the Quick/Detailed toggle") —
 merges QuickPlanner + DetailedPlanner + the mode toggle into one Planner over
 DetailedInput, with the four always-relevant questions (when, where, vibe,
 transport) always visible and everything else (bags, security, kids,
-accessibility) behind a collapsed "More details" disclosure. `npx tsc --noEmit`,
-`npm test` (216/216), and `npm run build` all pass on that branch. It is
-**not merged** because it materially restructures the primary flow and this
-session has no browser to check actual rendering, spacing, or touch targets —
-per the guardrails below. A human should look at it in a browser (or a future
-session with visual-verification ability should) before merging to `main`.
-Do not redo this item; open the branch and review it instead. The commit
-message on the branch has the full rationale.
+accessibility) behind a collapsed "More details" disclosure. It passed
+`npx tsc --noEmit`, `npm test` (216/216), and `npm run build` **at the time it
+was written**, one commit off `49215f3`.
+
+**Update from a later review pass (this run, 27 Jul):** `main` has since
+gained 18 commits touching the exact same surface — most importantly
+`87850ee` ("Fold the situational sections away until they apply", the
+`Disclosure.tsx` component) and `62ca28f` ("Vibes set cushion only"), plus
+`TravelTimeEstimate.tsx`, the share/receipt/risk rewrites, and the
+prerendered-airport-pages work. A trial merge (`git merge origin/main`
+against the branch tip, done in a scratch worktree, not pushed) auto-resolves
+`App.tsx` and `TimelineView.tsx` cleanly but produces **7 conflict hunks in
+`Planner.tsx`**, one spanning ~130 lines where the branch's toggle-deletion
+restructuring collides directly with `87850ee`'s disclosure-folding
+restructuring — two independent answers to "how do we show/hide form
+sections" that now have to be reconciled by hand.
+
+That reconciliation is a judgment call about UI structure, not a mechanical
+rebase, and this run has no browser to check the result either — resolving
+it blind would be strictly riskier than the original unmerged branch, not
+less. Left undone on purpose. Whoever picks this up next (human, or a future
+session with visual-verification ability) has two real options, not one:
+(a) rebase the branch by hand, resolving `Planner.tsx` against current
+`main`, or (b) treat the branch as superseded and re-implement the
+toggle-deletion directly against current `main`, which already has the
+disclosure pattern the branch was trying to introduce. Given how much has
+changed underneath it, (b) may now be less work than (a) — but that's a call
+for whoever has eyes on the actual rendered form, not something to decide
+unilaterally here. The original branch and its commit message (with the full
+original rationale) are untouched at `overnight/merge-planner-modes`.
 
 Leaves the *second* P1 item ("move the nine form sections behind post-result
 chips") unchecked and undone — that's a distinct, larger follow-on (chips +
 a live-updating sheet AFTER the result) and shouldn't be started until the
-above is reviewed.
+above is resolved one way or the other.
 
 ---
 
