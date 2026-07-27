@@ -13,9 +13,22 @@ import { cn } from '@/lib/cn';
 export function VibePicker({
   value,
   onChange,
+  preview,
 }: {
   value: VibeId;
   onChange: (id: VibeId) => void;
+  /**
+   * Renders the real consequence of each vibe against the traveller's actual
+   * flight — "Leave 9:40 AM · 1h 25m at the airport".
+   *
+   * The cards used to name a mood and nothing else, and the first question
+   * anyone asked was "what does 'running for the gate' actually mean, ten
+   * minutes?". It cannot be answered in the abstract: buffer is a multiplier
+   * on the whole journey (0.6x to 1.75x), so the same vibe is worth a very
+   * different number of minutes at a busy hub with checked bags than at a
+   * quiet airport with a backpack. The only honest label is the computed one.
+   */
+  preview?: (id: VibeId) => string | null;
 }) {
   return (
     <div className="grid gap-2" role="radiogroup" aria-label="What kind of trip is this?">
@@ -50,6 +63,16 @@ export function VibePicker({
               <span className="mt-0.5 block text-[0.8125rem] leading-snug text-muted-foreground">
                 {vibe.blurb}
               </span>
+              {preview?.(vibe.id) ? (
+                <span
+                  className={cn(
+                    'tnum mt-1.5 block text-[0.8125rem] font-semibold',
+                    active ? 'text-primary' : 'text-foreground',
+                  )}
+                >
+                  {preview(vibe.id)}
+                </span>
+              ) : null}
             </span>
             {active ? (
               <Check aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />

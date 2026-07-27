@@ -4,10 +4,13 @@ import { FlightNumberInput } from './FlightNumberInput';
 import { ItineraryPaste } from './ItineraryPaste';
 import { Field, Section, Segmented, Toggle, NumberStepper } from './ui';
 import { VibePicker } from './VibePicker';
-import { type VibeId } from '@/lib/vibes';
+import { getVibe, type VibeId } from '@/lib/vibes';
+import { displayLeaveBy } from '@/lib/engine/risk';
+import { formatClock } from '@/lib/ics';
 import {
   type DetailedInput,
   type QuickInput,
+  estimateQuick,
   type BagType,
   type AirportFamiliarity,
   type KidsAges,
@@ -39,51 +42,58 @@ function WhenWhere({
 }) {
   return (
     <Section title="Your flight" description="The scheduled departure time on your ticket.">
-      <div className="grid grid-cols-2 gap-3">
+      {/*
+        These were side by side in a 2-column grid. On iOS they OVERLAPPED.
+
+        Native date/time inputs get an intrinsic min-content width from their
+        rendered text ("Jul 26, 2026" plus the calendar glyph), and iOS draws
+        them considerably wider than Chrome does. Grid children default to
+        min-width:auto, which means they refuse to shrink below that intrinsic
+        width — so both controls overflowed their 50% tracks and collided.
+        Chrome's device emulation renders a narrower control, the columns fit,
+        and the bug was invisible in every test I ran.
+
+        Stacked full-width, there is no adjacent element to collide with, on any
+        engine. min-w-0 stays as belt-and-braces. Full-width pickers are also a
+        larger touch target, which is the right call on a phone regardless.
+      */}
+      <div className="grid gap-3">
         <Field label="Date" htmlFor="ftb-date">
           <input
             id="ftb-date"
             type="date"
-            className="field"
+            className="field w-full min-w-0"
             value={date}
             onChange={(e) => onDate(e.target.value)}
           />
         </Field>
-        <Field label="Departs" htmlFor="ftb-time">
-          {/*
-            iOS Safari renders an EMPTY <input type="time"> as a completely
-            blank box — no "--:--" placeholder like desktop Chrome shows. On a
-            phone it therefore looks like a dead, broken field, which is
-            exactly what it was reported as. The overlay gives the empty state
-            a visible affordance; it is pointer-events-none so the real input
-            still receives every tap.
-          */}
-          <div className="relative">
-            <input
-              id="ftb-time"
-              type="time"
-              className="field tnum w-full"
-              value={time}
-              onChange={(e) => onTime(e.target.value)}
-              aria-label="Scheduled departure time"
-            />
-            {!time ? (
-              <span
-                aria-hidden="true"
-                /*
-                  Opaque, not transparent. Chrome DOES draw its own "--:--" for
-                  an empty time input, so a see-through overlay stacked our
-                  label on top of theirs and rendered as struck-through
-                  gibberish. Covering the field's own background means exactly
-                  one hint is visible in every browser. The right inset clears
-                  the native clock affordance.
-                */
-                className="pointer-events-none absolute inset-y-px left-px right-9 flex items-center rounded-l-xl bg-input pl-3.5 text-base text-muted-foreground"
-              >
-                Set time
-              </span>
-            ) : null}
-          </div>
+        {/*
+          No overlay here any more.
+
+          iOS renders an empty <input type="time"> as a blank box with no
+          "--:--", so the field looked dead and got reported as a broken
+          button. Two attempts to patch that with an absolutely-positioned hint
+          both went wrong: the transparent one stacked on Chrome's native
+          placeholder and rendered struck-through, and the opaque one is one
+          more overlapping layer on a control whose size I cannot predict
+          across engines.
+
+          The hint is now an ordinary block element below the field. It cannot
+          overlap anything, because nothing is positioned.
+        */}
+        <Field
+          label="Departs"
+          htmlFor="ftb-time"
+          hint={time ? undefined : 'Tap to set the time on your ticket.'}
+        >
+          <input
+            id="ftb-time"
+            type="time"
+            className="field tnum w-full min-w-0"
+            value={time}
+            onChange={(e) => onTime(e.target.value)}
+            aria-label="Scheduled departure time"
+          />
         </Field>
       </div>
       <Field label="Departure airport" hint="Times are tuned per airport.">
@@ -115,6 +125,23 @@ export function QuickPlanner({
   const set = <K extends keyof QuickInput>(key: K, v: QuickInput[K]) =>
     onChange({ ...value, [key]: v });
 
+  /**
+   * The real cost of each vibe, against this traveller's actual flight.
+   * Returns null until there is enough input to compute anything honest.
+   */
+  const vibePreview = (id: VibeId): string | null => {
+    if (!value.departureDate || !value.departureTime) return null;
+    const r = estimateQuick({ ...value, bufferLevel: getVibe(id).bufferLevel });
+    const leave = displayLeaveBy(r).at;
+    if (Number.isNaN(leave.getTime()) || Number.isNaN(r.departsAt.getTime())) return null;
+    const lead = Math.round((r.departsAt.getTime() - leave.getTime()) / 60000);
+    if (!Number.isFinite(lead) || lead <= 0) return null;
+    const h = Math.floor(lead / 60);
+    const m = lead % 60;
+    const span = h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+    return `Leave ${formatClock(leave)} · ${span} before departure`;
+  };
+
   return (
     <div className="space-y-4">
       <WhenWhere
@@ -130,7 +157,7 @@ export function QuickPlanner({
         title="What kind of trip is this?"
         description="Pick the one that sounds like your morning."
       >
-        <VibePicker value={vibe} onChange={onVibe} />
+        <VibePicker value={vibe} onChange={onVibe} preview={vibePreview} />
       </Section>
 
       <Section
