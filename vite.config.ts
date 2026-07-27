@@ -2,7 +2,19 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 
+/*
+ * A per-build identifier, stamped onto <html data-build>.
+ *
+ * Two jobs. It says which build a page is actually running, which mattered the
+ * day production served a blank app and the only way to tell what was live was
+ * to diff bundle hashes by hand. And because it changes the bundle's contents,
+ * every deploy gets a genuinely new content hash — so a cache entry poisoned
+ * against an old asset URL can never keep serving it.
+ */
+const BUILD_ID = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
+
 export default defineConfig({
+  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
   plugins: [react()],
   resolve: {
     alias: {
