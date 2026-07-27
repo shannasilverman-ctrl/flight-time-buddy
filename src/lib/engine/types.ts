@@ -218,6 +218,17 @@ export interface QuickInput {
   travelMinutes?: number;
   /** Optional airline code, so quick mode can use real cutoffs when known. */
   airlineCode?: string;
+  /**
+   * How they're reaching the airport.
+   *
+   * Quick mode did not ask, which was defensible while the answer changed
+   * nothing. Now that each mode carries its own wait and its own spread,
+   * omitting it silently assumes the most predictable option — your own car —
+   * for everyone, including the traveller standing on a kerb waiting on a
+   * rideshare. Optional, defaulting to driving, so old saved trips are
+   * unaffected.
+   */
+  transportMethod?: TransportMethod;
   /** Whether checked bags are involved — changes which deadline binds. */
   hasCheckedBags?: boolean;
   isInternational?: boolean;

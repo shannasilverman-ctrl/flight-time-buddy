@@ -47,7 +47,19 @@ export interface TransportProfile {
 export const TRANSPORT_PROFILES: Record<TransportMethod, TransportProfile> = {
   driving: {
     waitMin: 0,
-    sigmaMin: 2,
+    /**
+     * Zero, deliberately — driving is the REFERENCE case, not a mode with its
+     * own penalty.
+     *
+     * This started at 2 minutes, for finding-your-keys jitter. That was wrong
+     * twice over. The traffic uncertainty is already inside the travel-time
+     * figure the traveller typed, so charging it again double-counts; and
+     * because driving is the default, a non-zero value shifted EVERY estimate
+     * up uniformly, which quietly re-tunes the global risk model instead of
+     * expressing the difference between modes. The other profiles carry their
+     * excess over driving, which is the thing we actually claim to know.
+     */
+    sigmaMin: 0,
     stepLabel: 'Leave home',
     note: 'Your own car — you leave when you leave.',
   },

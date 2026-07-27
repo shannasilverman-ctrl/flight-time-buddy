@@ -162,11 +162,30 @@ export function QuickPlanner({
 
       <Section
         title="Getting there"
-        description="Door to terminal, however you're travelling."
+        description="Your front door to the terminal kerb."
       >
+        {/*
+          Quick mode did not ask this while the answer changed nothing. Now
+          that each mode carries its own wait and its own spread, not asking
+          silently assumes the most predictable option — your own car — for
+          everyone, including someone standing on a kerb waiting on a rideshare.
+        */}
+        <Field label="How are you getting there?">
+          <Segmented<TransportMethod>
+            label="Transport method"
+            value={value.transportMethod ?? 'driving'}
+            onChange={(v) => set('transportMethod', v)}
+            options={[
+              { value: 'driving', label: 'My car' },
+              { value: 'uber', label: 'Rideshare' },
+              { value: 'dropoff', label: 'A lift' },
+              { value: 'public', label: 'Transit' },
+            ]}
+          />
+        </Field>
         <Field
           label="Travel time"
-          hint="Include parking and the walk in — Quick mode adds a flat 10 minutes to get inside, nothing more."
+          hint="Just the journey itself — we add the wait for your ride, and 10 minutes to get inside, separately."
         >
           <NumberStepper
             label="travel time"

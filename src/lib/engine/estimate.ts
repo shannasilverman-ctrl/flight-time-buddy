@@ -241,6 +241,8 @@ export function estimateQuick(input: QuickInput): TimelineResult {
 
   const rawTravel = input.travelMinutes ?? QUICK_DEFAULT_TRAVEL_MIN;
   const travelMinutes = Number.isFinite(rawTravel) ? Math.max(0, Math.round(rawTravel)) : QUICK_DEFAULT_TRAVEL_MIN;
+  const transport = transportProfile(input.transportMethod ?? 'driving');
+  const rideWait = Math.round(transport.waitMin * multiplier);
   const arrive = Math.round(QUICK_ARRIVE_MIN * multiplier);
   /**
    * Quick mode gets the same time-of-day pressure as detailed mode.
@@ -266,7 +268,11 @@ export function estimateQuick(input: QuickInput): TimelineResult {
 
   // Path A — reach the gate before boarding starts.
   const gateLegs: Leg[] = [
-    { id: 'travel', label: 'Leave home', duration: travelMinutes, icon: 'home',
+    ...(rideWait
+      ? [{ id: 'ride_wait', label: 'Wait for your ride', duration: rideWait,
+           icon: 'car' as const, description: transport.note }]
+      : []),
+    { id: 'travel', label: transport.stepLabel, duration: travelMinutes, icon: 'home',
       description: `~${travelMinutes} min to the airport` },
     { id: 'arrive', label: 'Arrive at the airport', duration: arrive, icon: 'clock',
       description: 'Get inside and oriented' },
@@ -285,7 +291,10 @@ export function estimateQuick(input: QuickInput): TimelineResult {
   // Path B — get the bag accepted before the counter cuts off.
   let leaveForBags = leaveForGate;
   if (bagDropDeadline) {
-    const bagPathMinutes = travelMinutes + arrive + bagDrop;
+    // rideWait belongs here too. Omitting it would under-count the journey to
+    // the COUNTER while counting it for the gate, so a rideshare traveller
+    // with checked bags would be sent to a bag drop that has already shut.
+    const bagPathMinutes = rideWait + travelMinutes + arrive + bagDrop;
     leaveForBags = subMinutes(bagDropDeadline, bagPathMinutes);
   }
 
@@ -311,7 +320,7 @@ export function estimateQuick(input: QuickInput): TimelineResult {
     bagDropDeadline,
     gateCloseAt,
     boardingAt,
-    transportSigmaMin: 0,
+    transportSigmaMin: transport.sigmaMin,
     feasible: true,
     paddingFactor: multiplier,
   };
