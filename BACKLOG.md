@@ -79,10 +79,12 @@ say so plainly in the commit message rather than asserting success.
       71%). People want *some* control, not more. It also improves accuracy vs
       letting them freewheel. Persist the nudge per trip.
 
-- [ ] **Surface the binding constraint prominently.** The engine already
+- [x] **Surface the binding constraint prominently.** The engine already
       computes `binding` ('bag-drop' | 'boarding'). "Your bag drop closes at
       1:45 — that's what sets this time" is actionable in a way a bare number
       is not.
+      Shipped in `TimelineView.tsx`'s airline-deadlines block: the binding
+      row is bolded and a caption states which deadline sets the time.
 
 - [ ] **Add a "how we got this" receipts panel.** A subtraction ledger reading
       downward: departure, minus boarding, minus security + gate walk, minus
