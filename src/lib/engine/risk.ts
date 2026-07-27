@@ -96,9 +96,25 @@ function sigmaMinutes(result: TimelineResult): number {
    * and is flagged as such below.
    */
   const rho = 0.3;
-  return Math.sqrt(
+  const correlated = Math.sqrt(
     securitySigma ** 2 + restSigma ** 2 + 2 * rho * securitySigma * restSigma,
   );
+
+  /**
+   * How you reach the airport adds its own spread.
+   *
+   * Added in quadrature rather than correlated: whether your rideshare turns
+   * up promptly is genuinely independent of how long the security queue is,
+   * unlike traffic and screening, which share their peak hours. Independence
+   * is the honest assumption here, not a convenient one.
+   *
+   * This is why the transport control now changes the answer. It barely moves
+   * the expected journey — a rideshare is not slower than your own car on
+   * average — but it widens the tail, and the tail is what a leave-by time is
+   * actually protecting you against.
+   */
+  const transportSigma = result.transportSigmaMin ?? 0;
+  return Math.sqrt(correlated ** 2 + transportSigma ** 2);
 }
 
 /**

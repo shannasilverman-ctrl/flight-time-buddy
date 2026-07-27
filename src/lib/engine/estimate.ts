@@ -37,6 +37,7 @@
 import { subMinutes } from 'date-fns';
 import { getAirportProfile, DEFAULT_AIRPORT_BUFFERS } from './airports';
 import { getWorldAirport } from './worldAirports';
+import { transportProfile } from './transport';
 import {
   resolveAirline,
   airlineCodeFromFlightNumber,
@@ -171,6 +172,7 @@ function emptyResult(departsAt: Date, airline: AirlineProfile): TimelineResult {
     bagDropDeadline: null,
     gateCloseAt: departsAt,
     boardingAt: departsAt,
+    transportSigmaMin: 0,
     feasible: true,
     paddingFactor: 1,
   };
@@ -296,6 +298,7 @@ export function estimateQuick(input: QuickInput): TimelineResult {
     bagDropDeadline,
     gateCloseAt,
     boardingAt,
+    transportSigmaMin: 0,
     feasible: true,
     paddingFactor: multiplier,
   };
@@ -405,12 +408,23 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
 
   // --- the ordered journey -------------------------------------------------
 
+  /**
+   * How you travel used to change only this label — same minutes, same spread,
+   * whether you drove yourself or waited on a rideshare. The wait is now a leg
+   * of its own so it appears in the timeline instead of hiding inside "travel
+   * time", which is a number the traveller supplied about the DRIVE, not about
+   * standing on the pavement first.
+   */
+  const transport = transportProfile(transportInfo.method);
+  const rideWait = applyMultiplier(transport.waitMin);
+
   const legs: Leg[] = [
+    ...(rideWait
+      ? [{ id: 'ride_wait', label: 'Wait for your ride', duration: rideWait,
+          icon: 'car' as const, description: transport.note }]
+      : []),
     { id: 'travel',
-      label: transportInfo.method === 'uber' || transportInfo.method === 'lyft' ? 'Get picked up'
-           : transportInfo.method === 'driving' ? 'Leave home'
-           : transportInfo.method === 'dropoff' ? 'Get dropped off'
-           : 'Depart for the airport',
+      label: transport.stepLabel,
       duration: travelTime, icon: 'car', description: `${travelTime} min to the airport` },
     ...(parkingTime ? [{ id: 'parking', label: 'Park & shuttle', duration: parkingTime,
       icon: 'parking' as const, description: 'Park and ride the shuttle to the terminal' }] : []),
@@ -461,6 +475,7 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
     bagDropDeadline,
     gateCloseAt,
     boardingAt,
+    transportSigmaMin: transport.sigmaMin,
     feasible: now ? leaveBy.getTime() >= now.getTime() : true,
     paddingFactor: styleMultiplier * mobilityMultiplier,
   };

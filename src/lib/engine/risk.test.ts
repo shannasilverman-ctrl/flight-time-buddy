@@ -101,6 +101,31 @@ describe('riskProfile', () => {
     expect(r.safer.leaveBy.getTime()).toBeLessThan(plan.leaveBy.getTime());
   });
 
+  it('makes how you travel change the answer', () => {
+    // This control used to be decorative: it changed a step's label and
+    // nothing else, so "rideshare" and "my own car" produced byte-identical
+    // plans. The difference between modes is mostly SPREAD, not average — a
+    // rideshare is not slower, it is less predictable — so assert on risk,
+    // which is where spread shows up.
+    const base = makeDefaultDetailedInput();
+    const mk = (method: 'driving' | 'uber' | 'public' | 'dropoff') =>
+      riskProfile(estimateDetailed({
+        ...base,
+        flightInfo: {
+          ...base.flightInfo,
+          departureDate: '2026-08-14', departureTime: '14:30', originAirportIata: 'SEA',
+        },
+        transportInfo: { ...base.transportInfo, method },
+      })).recommended.risk;
+
+    // Your own car is the most predictable way to reach an airport.
+    expect(mk('driving')).toBeLessThan(mk('uber'));
+    // A friend collecting you has no dispatch and no ETA.
+    expect(mk('uber')).toBeLessThan(mk('dropoff'));
+    // Transit fails discretely — miss it and you lose a whole headway.
+    expect(mk('dropoff')).toBeLessThan(mk('public'));
+  });
+
   it('handles a zero-length plan without dividing by zero', () => {
     const empty = estimateQuick({ departureDate: '', departureTime: '', bufferLevel: 3 });
     const r = riskProfile(empty);

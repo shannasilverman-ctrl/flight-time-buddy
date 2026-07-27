@@ -26,6 +26,23 @@
  *
  * If you intend to change the timing model again, change this oracle too,
  * deliberately, and cite the source. That friction is the point.
+ *
+ * ## Deliberate change: transport mode now costs time
+ *
+ * How you reach the airport used to change only a step's LABEL — "rideshare"
+ * and "my own car" produced byte-identical plans. That was wrong. Waiting for
+ * a ride is time spent not travelling, and it belongs in the timeline.
+ *
+ * Each mode now contributes a wait leg before the drive, subject to the same
+ * style/mobility multiplier as every other duration:
+ *
+ *   driving 0 · taxi 5 · dropoff 5 · uber 6 · lyft 6 · public 7
+ *
+ * Modes also carry a variance term (transportSigmaMin), but that lives in the
+ * risk model and does not move leave-by, so it is not modelled here.
+ *
+ *   https://www.uber.com/blog/uber-reveals-2024-airport-of-the-year-award-winners
+ *   https://www.cbsnews.com/amp/sanfrancisco/news/pickup-problems-persist-for-sfo-passengers-using-uber-and-lyft
  */
 
 import { describe, it, expect } from 'vitest';
@@ -78,6 +95,9 @@ function referenceDetailed(state: DetailedInput) {
   const { bagDropCutoffMin, boardingStartMin } = cutoffsFor(airline, isIntl);
   void boardingStartMin;
 
+  const rideWait = mul(
+    { driving: 0, taxi: 5, dropoff: 5, uber: 6, lyft: 6, public: 7 }[transportInfo.method] ?? 0,
+  );
   const travel = mul(transportInfo.estimatedTravelTime);
   const parking = transportInfo.needsParking ? mul(20) : 0;
 
@@ -128,7 +148,7 @@ function referenceDetailed(state: DetailedInput) {
     // parking/kids/chair/bags are conditionally present
     [0, 2, 6, 7].includes(i) ? true : d > 0,
   );
-  const gatePath = travel + parking + arrive + kids + chair + bags + sec + gate;
+  const gatePath = rideWait + travel + parking + arrive + kids + chair + bags + sec + gate;
 
   const boardingAt = subMinutes(departsAt, boardingStartMin);
   // Delta international closes the gate (T-45) BEFORE boarding starts (T-35),
@@ -142,7 +162,7 @@ function referenceDetailed(state: DetailedInput) {
   let bagDeadline: Date | null = null;
   if (hasBags) {
     bagDeadline = subMinutes(departsAt, bagDropCutoffMin);
-    const bagPath = travel + parking + arrive + kids + chair + bags;
+    const bagPath = rideWait + travel + parking + arrive + kids + chair + bags;
     leaveForBags = subMinutes(bagDeadline, bagPath);
   }
 

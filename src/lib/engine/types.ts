@@ -135,6 +135,13 @@ export interface TimelineResult {
   /** When boarding is expected to begin. */
   boardingAt: Date;
   /**
+   * Extra uncertainty contributed by HOW you get to the airport, one standard
+   * deviation in minutes. A rideshare is not slower than your own car on
+   * average — it is less predictable, and the risk model needs to see that as
+   * spread rather than as a longer journey.
+   */
+  transportSigmaMin: number;
+  /**
    * False when the computed leave-by is already in the past relative to a
    * supplied "now" — i.e. the trip as described cannot be made.
    */
