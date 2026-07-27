@@ -38,6 +38,7 @@ import { subMinutes } from 'date-fns';
 import { getAirportProfile, DEFAULT_AIRPORT_BUFFERS } from './airports';
 import { getWorldAirport } from './worldAirports';
 import { transportProfile } from './transport';
+import { peakSecurityMultiplier, peakNote } from './peak';
 import {
   resolveAirline,
   airlineCodeFromFlightNumber,
@@ -241,7 +242,19 @@ export function estimateQuick(input: QuickInput): TimelineResult {
   const rawTravel = input.travelMinutes ?? QUICK_DEFAULT_TRAVEL_MIN;
   const travelMinutes = Number.isFinite(rawTravel) ? Math.max(0, Math.round(rawTravel)) : QUICK_DEFAULT_TRAVEL_MIN;
   const arrive = Math.round(QUICK_ARRIVE_MIN * multiplier);
-  const security = Math.round(baseSecurity * multiplier);
+  /**
+   * Quick mode gets the same time-of-day pressure as detailed mode.
+   *
+   * It was missed on the first pass, which mattered more than it sounds:
+   * Quick is the DEFAULT mode, so the majority of travellers would have got an
+   * un-adjusted queue estimate while the feature looked shipped. Caught by
+   * checking the running app rather than the test suite — the parity oracle
+   * only covers estimateDetailed, so nothing was failing.
+   *
+   * Quick mode has no PreCheck question, so it cannot claim the expedited
+   * discount: the standard 1.15x is the honest assumption.
+   */
+  const security = Math.round(baseSecurity * multiplier * peakSecurityMultiplier(departsAt, false));
   const gateWalk = Math.round(baseWalk * multiplier);
   const bagDrop = input.hasCheckedBags ? Math.round(15 * multiplier) : 0;
 
@@ -402,7 +415,17 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
       ? applyMultiplier(20)
       : 0;
 
-  let securityTime = baseSecurity;
+  /**
+   * Time-of-day pressure, derived rather than asked.
+   *
+   * Applied to the airport's BASELINE figure before the personal adjustments
+   * below, because the rush inflates the queue itself — it does not make your
+   * PreCheck membership or your stroller worth more or less.
+   */
+  const expedited = travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry;
+  const peakMultiplier = peakSecurityMultiplier(departsAt, expedited);
+
+  let securityTime = Math.round(baseSecurity * peakMultiplier);
   if (travelPreferences.hasClearPass) securityTime -= 15;
   if (travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry) securityTime -= 15;
   if (tripDetails.bagType === 'personal_item_only') securityTime -= 5;
@@ -455,6 +478,8 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
     ? 'PreCheck lane'
     : tripDetails.travelingWithKids ? 'Family lane available' : 'Standard security line';
   if (tripDetails.accessibilityNeeds.serviceAnimal) securityDescription += ' • Service animal screening';
+  const rushNote = peakNote(departsAt, expedited);
+  if (rushNote) securityDescription += ' • Peak hours';
 
   // --- the ordered journey -------------------------------------------------
 

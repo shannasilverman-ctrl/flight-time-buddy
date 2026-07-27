@@ -61,6 +61,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { format, subMinutes } from 'date-fns';
+import { peakSecurityMultiplier } from './peak';
 
 import {
   estimateQuick,
@@ -138,7 +139,12 @@ function referenceDetailed(state: DetailedInput) {
     bags = mul(bags);
   }
 
-  let sec = baseSecurity;
+  // Deliberate: time-of-day pressure on the queue, derived from departure time.
+  // Peak (security ~05-07 / 16-18) costs a standard lane 1.15x, a PreCheck lane
+  // 1.05x. Off-peak is NOT discounted — the published averages already include
+  // quiet hours. https://flightqueue.com/blog/is-tsa-precheck-worth-it
+  const expedited = travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry;
+  let sec = Math.round(baseSecurity * peakSecurityMultiplier(departsAt, expedited));
   if (travelPreferences.hasClearPass) sec -= 15;
   if (travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry) sec -= 15;
   if (tripDetails.bagType === 'personal_item_only') sec -= 5;
@@ -499,6 +505,24 @@ describe('estimateDetailed — parity with the reference model', () => {
             } as never,
           }),
           `stroller=${hasStroller}/carSeats=${carSeatCount}`,
+        );
+      }
+    }
+  });
+
+  it('matches across departure times, including both rush windows', () => {
+    // 06:30 departure -> security ~05:00 (morning peak)
+    // 17:30 departure -> security ~16:00 (evening peak)
+    // 14:30 and 23:00 are off-peak. Every existing test used 14:30, so peak
+    // parity was previously untested by accident.
+    for (const departureTime of ['06:30', '07:00', '09:00', '14:30', '17:30', '19:00', '23:00']) {
+      for (const hasPreCheck of [false, true]) {
+        assertParity(
+          baseDetailed({
+            flightInfo: { departureTime } as never,
+            travelPreferences: { hasPreCheck } as never,
+          }),
+          `${departureTime}/preCheck=${hasPreCheck}`,
         );
       }
     }
