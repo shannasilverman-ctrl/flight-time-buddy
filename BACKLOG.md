@@ -30,7 +30,7 @@ was measured, not estimated.
       https://flightqueue.com/blog/is-tsa-precheck-worth-it
       Shipped in `peak.ts`/`estimate.ts`, wired into both Quick and Detailed
       modes, oracle updated with a peak-window parity sweep.
-- [ ] **Quick-mode "Getting there" messaging** — the bare "30 min to the
+- [x] **Quick-mode "Getting there" messaging** — the bare "30 min to the
       airport" stepper carries no framing about what it should include.
 
 ### Principle for all of the above

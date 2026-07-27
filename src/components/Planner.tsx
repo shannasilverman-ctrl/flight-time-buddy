@@ -164,15 +164,20 @@ export function QuickPlanner({
         title="Getting there"
         description="Door to terminal, however you're travelling."
       >
-        <NumberStepper
-          label="travel time"
-          value={value.travelMinutes ?? 30}
-          onChange={(v) => set('travelMinutes', v)}
-          min={5}
-          max={240}
-          step={5}
-          suffix="min to the airport"
-        />
+        <Field
+          label="Travel time"
+          hint="Include parking and the walk in — Quick mode adds a flat 10 minutes to get inside, nothing more."
+        >
+          <NumberStepper
+            label="travel time"
+            value={value.travelMinutes ?? 30}
+            onChange={(v) => set('travelMinutes', v)}
+            min={5}
+            max={240}
+            step={5}
+            suffix="min to the airport"
+          />
+        </Field>
       </Section>
 
       <button
