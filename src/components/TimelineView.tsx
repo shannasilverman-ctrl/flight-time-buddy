@@ -2,10 +2,12 @@ import { useState } from 'react';
 import {
   Home, Car, ParkingCircle, Plane, ShieldCheck, Luggage, Coffee, Clock,
   Baby, Accessibility, Dog, Copy, Share2, CalendarPlus, Check, MapPin,
-  Bookmark, BookmarkCheck, Pencil, AlertTriangle, Minus, Plus,
+  Bookmark, BookmarkCheck, Pencil, AlertTriangle, Minus, Plus, ChevronDown,
+  Receipt as ReceiptIcon,
 } from 'lucide-react';
 import { useMemo } from 'react';
 import type { StepIcon, TimelineResult } from '@/lib/engine';
+import { buildReceipt } from '@/lib/engine/receipt';
 import {
   riskProfile, describeRisk, hasTighterOption, displayLeaveBy, shouldRound, floorToFive,
   applyNudge, clampNudgeMinutes, maxLaterNudgeMinutes, nudgeRisk, NUDGE_CAP_MIN,
@@ -60,6 +62,7 @@ export function TimelineView({
 }) {
   const [copied, setCopied] = useState(false);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   /**
    * The nudge is a display-layer translation of the whole plan (see
    * `applyNudge`), never a re-estimate. Everything the traveller actually
@@ -90,6 +93,13 @@ export function TimelineView({
   useWakeLock(countdown.phase === 'imminent' || countdown.phase === 'now');
   /** False when we fell back to the conservative default carrier. */
   const knownAirline = result.airline.code !== '';
+  /**
+   * Built from `result`, not `plan` — same choice the airline-deadlines block
+   * above already makes. The nudge is the traveller's own adjustment, not
+   * part of the model's reasoning, so it has no place in a ledger whose whole
+   * point is to cite where every figure came from.
+   */
+  const receipt = useMemo(() => buildReceipt(result), [result]);
 
   /**
    * Guard the degenerate result.
@@ -631,6 +641,82 @@ export function TimelineView({
           </li>
         </ol>
       </section>
+
+      {/* How we got this — a receipt, not just another step list.
+          The plan above shows WHAT happens and WHEN; this shows WHERE each
+          number came from, because "trust me" is not good enough for a time
+          that decides whether someone makes their flight. A subtraction
+          ledger reading downward from departure to leave-by, each line
+          citing its source: the airline's own published cutoff page, whether
+          the airport figures are tuned or a size-class typical, and an
+          honest "you told us" for drive time, which nothing external
+          measures for us. Collapsed by default — this is provenance for
+          whoever wants it, not something everyone needs to see every time. */}
+      {receipt.rows.length ? (
+        <section className="card p-5">
+          <button
+            type="button"
+            onClick={() => setReceiptOpen((o) => !o)}
+            className="flex min-h-11 w-full items-center justify-between gap-3 text-left"
+            aria-expanded={receiptOpen}
+          >
+            <span className="flex items-center gap-2 text-base font-semibold text-foreground">
+              <ReceiptIcon className="h-4 w-4 text-muted-foreground" />
+              How we got this
+            </span>
+            <ChevronDown
+              className={cn(
+                'h-5 w-5 shrink-0 text-muted-foreground transition-transform',
+                receiptOpen && 'rotate-180',
+              )}
+            />
+          </button>
+
+          {receiptOpen ? (
+            <div className="mt-4 space-y-3">
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="font-semibold text-foreground">Departure</span>
+                <span className="tnum font-bold text-foreground">
+                  {formatClock(receipt.departsAt)}
+                </span>
+              </div>
+
+              {receipt.rows.map((row) => (
+                <div key={row.id} className="border-l-2 border-border pl-3">
+                  <div className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="text-muted-foreground">
+                      − {row.label} ({formatDuration(row.minutes)})
+                    </span>
+                    <span className="tnum font-semibold text-foreground">
+                      {formatClock(row.at)}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                    {row.source}
+                  </p>
+                </div>
+              ))}
+
+              {receipt.aside ? (
+                <p className="text-[11px] leading-snug text-muted-foreground">{receipt.aside}</p>
+              ) : null}
+
+              <div className="flex items-baseline justify-between gap-3 border-t border-border pt-2 text-sm">
+                <span className="font-semibold text-primary">Leave by</span>
+                <span className="tnum font-bold text-primary">
+                  {formatClock(receipt.leaveBy)}
+                </span>
+              </div>
+
+              {clampedNudge !== 0 ? (
+                <p className="text-[11px] leading-snug text-muted-foreground">
+                  That&apos;s our recommendation before your {Math.abs(clampedNudge)}-minute nudge.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       <button type="button" className="btn-ghost w-full" onClick={onEdit}>
         <Pencil className="h-4 w-4" />

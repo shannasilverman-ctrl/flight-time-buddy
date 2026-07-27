@@ -86,10 +86,15 @@ say so plainly in the commit message rather than asserting success.
       Shipped in `TimelineView.tsx`'s airline-deadlines block: the binding
       row is bolded and a caption states which deadline sets the time.
 
-- [ ] **Add a "how we got this" receipts panel.** A subtraction ledger reading
+- [x] **Add a "how we got this" receipts panel.** A subtraction ledger reading
       downward: departure, minus boarding, minus security + gate walk, minus
       drive, equals leave-by. Each line carries its source. `airlines.ts`
       already stores a source URL per carrier — surface it.
+      Shipped in `src/lib/engine/receipt.ts` (pure, unit-tested) and wired
+      into a collapsed-by-default section in `TimelineView.tsx`. Handles the
+      bag-drop-binds case honestly too: security/gate-walk aren't part of
+      that arithmetic (they become gate slack instead), so the ledger says so
+      rather than forcing a subtraction that wouldn't add up.
 
 ---
 
