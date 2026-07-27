@@ -214,6 +214,47 @@ export function familiarityForKnownAirport(
 }
 
 /**
+ * Fold a trip saved by the old two-mode build onto the current form state.
+ *
+ * The app used to offer separate Quick and Detailed modes with different
+ * input shapes; that toggle is gone, but a trip saved under Quick mode still
+ * carries a `QuickInput` — only when, where, travel time, transport, and a
+ * bag/international flag. Everything else in `DetailedInput` (bags count,
+ * security passes, kids, accessibility) has no counterpart in the old shape,
+ * so it is left exactly as it already stands in `current` rather than being
+ * reset to a bare default — a returning traveller's remembered preferences
+ * should survive reopening an old trip.
+ */
+export function mergeQuickTripIntoDetailed(
+  current: DetailedInput,
+  quick: QuickInput,
+): DetailedInput {
+  return {
+    ...current,
+    flightInfo: {
+      ...current.flightInfo,
+      departureDate: quick.departureDate,
+      departureTime: quick.departureTime,
+      originAirportIata: quick.originAirportIata ?? current.flightInfo.originAirportIata,
+    },
+    transportInfo: {
+      ...current.transportInfo,
+      method: quick.transportMethod ?? current.transportInfo.method,
+      estimatedTravelTime: quick.travelMinutes ?? current.transportInfo.estimatedTravelTime,
+    },
+    tripDetails: {
+      ...current.tripDetails,
+      isInternational: quick.isInternational ?? current.tripDetails.isInternational,
+      // bagType/numberOfBags are derived from the single hasCheckedBags flag
+      // Quick mode asked, the same way the current form derives them from
+      // its own bag counts.
+      bagType: quick.hasCheckedBags ? 'checked' : current.tripDetails.bagType,
+      numberOfBags: quick.hasCheckedBags ? Math.max(1, current.tripDetails.numberOfBags) : 0,
+    },
+  };
+}
+
+/**
  * Grow the known-airports list when a traveller marks one "frequent".
  *
  * One-directional by design: picking "first time" for an airport you once

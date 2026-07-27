@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bookmark, Sun, Moon, ArrowLeft } from 'lucide-react';
 import {
-  estimateQuick,
   estimateDetailed,
-  makeDefaultQuickInput,
   makeDefaultDetailedInput,
   getAirportProfile,
   type QuickInput,
   type DetailedInput,
   type TimelineResult,
-  type BufferLevel,
 } from '@/lib/engine';
 import {
   loadTrips,
@@ -19,10 +16,10 @@ import {
   savePreferences,
   familiarityForKnownAirport,
   rememberKnownAirport,
+  mergeQuickTripIntoDetailed,
   type SavedTrip,
 } from '@/lib/storage';
-import { Segmented } from '@/components/ui';
-import { QuickPlanner, DetailedPlanner, type Mode } from '@/components/Planner';
+import { Planner } from '@/components/Planner';
 import {
   applyVibe,
   getVibe,
@@ -52,7 +49,6 @@ export default function App() {
 
   const [theme, setTheme] = useState<Theme>(prefs.theme);
   const [view, setView] = useState<View>('plan');
-  const [mode, setMode] = useState<Mode>('quick');
   /**
    * Seeded from storage, not hardcoded.
    *
@@ -68,13 +64,6 @@ export default function App() {
   const [vibe, setVibe] = useState<VibeId>(
     () => (prefs.vibe as VibeId | undefined) ?? vibeForBufferLevel(prefs.bufferLevel),
   );
-
-  const [quick, setQuick] = useState<QuickInput>(() => ({
-    ...makeDefaultQuickInput(),
-    originAirportIata: prefs.originAirportIata,
-    travelMinutes: prefs.travelMinutes,
-    bufferLevel: prefs.bufferLevel as BufferLevel,
-  }));
 
   const [detailed, setDetailed] = useState<DetailedInput>(() => {
     const base = makeDefaultDetailedInput();
@@ -139,7 +128,6 @@ export default function App() {
     }
 
     const p = shared.parsed;
-    setMode('detailed');
     setDetailed((d) => ({
       ...d,
       flightInfo: {
@@ -180,46 +168,7 @@ export default function App() {
     savePreferences({ theme: next });
   };
 
-  /**
-   * Switching modes must never discard what the traveller already typed.
-   * The two modes model different depth, not different trips — so the fields
-   * they share (when, where, how long the drive is) carry across.
-   */
-  const switchMode = useCallback(
-    (next: Mode) => {
-      if (next === mode) return;
-
-      if (next === 'detailed') {
-        setDetailed((d) => ({
-          ...d,
-          flightInfo: {
-            ...d.flightInfo,
-            departureDate: quick.departureDate || d.flightInfo.departureDate,
-            departureTime: quick.departureTime || d.flightInfo.departureTime,
-            originAirportIata: quick.originAirportIata ?? d.flightInfo.originAirportIata,
-          },
-          transportInfo: {
-            ...d.transportInfo,
-            estimatedTravelTime: quick.travelMinutes ?? d.transportInfo.estimatedTravelTime,
-          },
-        }));
-      } else {
-        setQuick((q) => ({
-          ...q,
-          departureDate: detailed.flightInfo.departureDate || q.departureDate,
-          departureTime: detailed.flightInfo.departureTime || q.departureTime,
-          originAirportIata: detailed.flightInfo.originAirportIata ?? q.originAirportIata,
-          travelMinutes: detailed.transportInfo.estimatedTravelTime,
-        }));
-      }
-
-      setMode(next);
-    },
-    [mode, quick, detailed],
-  );
-
   // --- validity -----------------------------------------------------------
-  const quickValid = Boolean(quick.departureDate && quick.departureTime);
   const detailedValid = Boolean(
     detailed.flightInfo.departureDate && detailed.flightInfo.departureTime,
   );
@@ -255,22 +204,7 @@ export default function App() {
     requestAnimationFrame(() => mainRef.current?.focus());
   }, []);
 
-  const runQuick = useCallback(() => {
-    const r = estimateQuick(quick);
-    setResult(r);
-    setResultFlightNumber('');
-    setSavedThis(false);
-    setNudgeMinutes(0);
-    setView('result');
-    focusResult(r);
-    savePreferences({
-      originAirportIata: quick.originAirportIata ?? '',
-      travelMinutes: quick.travelMinutes ?? 30,
-      bufferLevel: quick.bufferLevel,
-    });
-  }, [quick, focusResult]);
-
-  const runDetailed = useCallback(() => {
+  const runPlan = useCallback(() => {
     const r = estimateDetailed(detailed);
     setResult(r);
     setResultFlightNumber(detailed.flightInfo.flightNumber);
@@ -310,12 +244,12 @@ export default function App() {
 
     const record = saveTrip({
       title,
-      mode,
+      mode: 'detailed',
       departsAt: result.departsAt.toISOString(),
       leaveBy: result.leaveBy.toISOString(),
       flightNumber: resultFlightNumber || null,
       originAirportIata: iata,
-      input: mode === 'quick' ? quick : detailed,
+      input: detailed,
       nudgeMinutes,
     });
 
@@ -323,23 +257,18 @@ export default function App() {
       setTrips(loadTrips());
       setSavedThis(true);
     }
-  }, [result, resultFlightNumber, mode, quick, detailed, nudgeMinutes]);
+  }, [result, resultFlightNumber, detailed, nudgeMinutes]);
 
   const openTrip = useCallback((trip: SavedTrip) => {
     if (trip.mode === 'quick') {
-      /*
-       * Merged over the current shape, not assigned wholesale.
-       *
-       * A trip saved by an older build predates whatever fields were added
-       * since — transportMethod, the bag counts — and assigning it directly
-       * would hand the engine an object missing keys it expects. Optional
-       * fields degrade quietly; a missing nested object does not.
-       */
-      const input: QuickInput = { ...quick, ...(trip.input as QuickInput) };
-      setQuick(input);
-      setMode('quick');
-      setVibe(vibeForBufferLevel(input.bufferLevel));
-      setResult(estimateQuick(input));
+      // Trips saved by the old two-mode build carry a QuickInput; the single
+      // form this app now has doesn't speak that shape, so fold it onto
+      // whatever DetailedInput is already in state (see mergeQuickTripIntoDetailed).
+      const q = trip.input as QuickInput;
+      const input = mergeQuickTripIntoDetailed(detailed, q);
+      setDetailed(input);
+      setVibe(vibeForBufferLevel(q.bufferLevel));
+      setResult(estimateDetailed(input));
       setResultFlightNumber('');
     } else {
       const saved = trip.input as DetailedInput;
@@ -359,7 +288,6 @@ export default function App() {
         },
       };
       setDetailed(input);
-      setMode('detailed');
       setVibe(vibeForTravelStyle(input.tripDetails.travelStyle));
       setResult(estimateDetailed(input));
       setResultFlightNumber(input.flightInfo.flightNumber);
@@ -368,16 +296,14 @@ export default function App() {
     setSavedThis(true);
     setView('result');
     window.scrollTo({ top: 0 });
-  }, [quick, detailed]);
+  }, [detailed]);
 
   const handleDelete = useCallback((id: string) => {
     deleteTrip(id);
     setTrips(loadTrips());
   }, []);
 
-  const airportName = getAirportProfile(
-    mode === 'quick' ? quick.originAirportIata : detailed.flightInfo.originAirportIata,
-  )?.city;
+  const airportName = getAirportProfile(detailed.flightInfo.originAirportIata)?.city;
 
   const isDark = resolveTheme(theme) === 'dark';
 
@@ -474,44 +400,19 @@ export default function App() {
               </p>
             </div>
 
-            <Segmented<Mode>
-              label="Planning mode"
-              value={mode}
-              onChange={switchMode}
-              options={[
-                { value: 'quick', label: 'Quick' },
-                { value: 'detailed', label: 'Detailed' },
-              ]}
+            <Planner
+              vibe={vibe}
+              onVibe={(id) => {
+                setVibe(id);
+                setDetailed((d) => applyVibe(d, id));
+                savePreferences({ vibe: id, bufferLevel: getVibe(id).bufferLevel });
+              }}
+              value={detailed}
+              onChange={setDetailed}
+              onSubmit={runPlan}
+              canSubmit={detailedValid}
+              knownAirports={prefs.knownAirports}
             />
-
-            {mode === 'quick' ? (
-              <QuickPlanner
-                vibe={vibe}
-                onVibe={(id) => {
-                  setVibe(id);
-                  setQuick((q) => ({ ...q, bufferLevel: getVibe(id).bufferLevel }));
-                  savePreferences({ vibe: id, bufferLevel: getVibe(id).bufferLevel });
-                }}
-                value={quick}
-                onChange={setQuick}
-                onSubmit={runQuick}
-                canSubmit={quickValid}
-              />
-            ) : (
-              <DetailedPlanner
-                vibe={vibe}
-                onVibe={(id) => {
-                  setVibe(id);
-                  setDetailed((d) => applyVibe(d, id));
-                  savePreferences({ vibe: id, bufferLevel: getVibe(id).bufferLevel });
-                }}
-                value={detailed}
-                onChange={setDetailed}
-                onSubmit={runDetailed}
-                canSubmit={detailedValid}
-                knownAirports={prefs.knownAirports}
-              />
-            )}
           </div>
         ) : null}
 
@@ -524,11 +425,6 @@ export default function App() {
             saved={savedThis}
             nudgeMinutes={nudgeMinutes}
             onNudgeChange={setNudgeMinutes}
-            note={
-              mode === 'quick'
-                ? 'Quick estimate. Switch to Detailed for bags, kids, PreCheck, and accessibility.'
-                : undefined
-            }
           />
         ) : null}
 

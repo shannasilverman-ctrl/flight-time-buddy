@@ -4,7 +4,9 @@ import {
   savePreferences,
   familiarityForKnownAirport,
   rememberKnownAirport,
+  mergeQuickTripIntoDetailed,
 } from './storage';
+import { makeDefaultDetailedInput, makeDefaultQuickInput, type QuickInput } from './engine';
 
 /**
  * This test runtime has no native localStorage — Node's is opt-in and this
@@ -87,6 +89,78 @@ describe('familiarityForKnownAirport', () => {
 
   it('does nothing when no airport is selected yet', () => {
     expect(familiarityForKnownAirport('occasional', undefined, ['SEA'])).toBe('occasional');
+  });
+});
+
+describe('mergeQuickTripIntoDetailed', () => {
+  const current = makeDefaultDetailedInput(new Date('2026-08-01'));
+
+  it('carries the when/where/travel-time facts a QuickInput actually has', () => {
+    const quick: QuickInput = {
+      ...makeDefaultQuickInput(),
+      departureDate: '2026-09-14',
+      departureTime: '06:30',
+      originAirportIata: 'SEA',
+      travelMinutes: 45,
+      transportMethod: 'uber',
+    };
+    const merged = mergeQuickTripIntoDetailed(current, quick);
+    expect(merged.flightInfo.departureDate).toBe('2026-09-14');
+    expect(merged.flightInfo.departureTime).toBe('06:30');
+    expect(merged.flightInfo.originAirportIata).toBe('SEA');
+    expect(merged.transportInfo.estimatedTravelTime).toBe(45);
+    expect(merged.transportInfo.method).toBe('uber');
+  });
+
+  it('leaves bags, kids, and accessibility exactly as they stood — Quick never asked about them', () => {
+    const withKids = {
+      ...current,
+      tripDetails: { ...current.tripDetails, travelingWithKids: true, numberOfKids: 2 },
+    };
+    const quick: QuickInput = { ...makeDefaultQuickInput(), departureTime: '08:00' };
+    const merged = mergeQuickTripIntoDetailed(withKids, quick);
+    expect(merged.tripDetails.travelingWithKids).toBe(true);
+    expect(merged.tripDetails.numberOfKids).toBe(2);
+    expect(merged.tripDetails.accessibilityNeeds).toEqual(withKids.tripDetails.accessibilityNeeds);
+  });
+
+  it('derives bagType/numberOfBags from the single hasCheckedBags flag, the way the current form derives them from its counts', () => {
+    const quick: QuickInput = {
+      ...makeDefaultQuickInput(),
+      departureTime: '08:00',
+      hasCheckedBags: true,
+    };
+    const merged = mergeQuickTripIntoDetailed(current, quick);
+    expect(merged.tripDetails.bagType).toBe('checked');
+    expect(merged.tripDetails.numberOfBags).toBeGreaterThanOrEqual(1);
+  });
+
+  it('zeroes checked bags when Quick said none, even if the current form had some', () => {
+    const withBags = {
+      ...current,
+      tripDetails: { ...current.tripDetails, bagType: 'checked' as const, numberOfBags: 2 },
+    };
+    const quick: QuickInput = {
+      ...makeDefaultQuickInput(),
+      departureTime: '08:00',
+      hasCheckedBags: false,
+    };
+    const merged = mergeQuickTripIntoDetailed(withBags, quick);
+    expect(merged.tripDetails.numberOfBags).toBe(0);
+  });
+
+  it('falls back to whatever is already in state when Quick fields are undefined', () => {
+    const quick: QuickInput = { ...makeDefaultQuickInput(), departureTime: '08:00' };
+    delete quick.originAirportIata;
+    delete quick.transportMethod;
+    const seeded = {
+      ...current,
+      flightInfo: { ...current.flightInfo, originAirportIata: 'LAX' },
+      transportInfo: { ...current.transportInfo, method: 'public' as const },
+    };
+    const merged = mergeQuickTripIntoDetailed(seeded, quick);
+    expect(merged.flightInfo.originAirportIata).toBe('LAX');
+    expect(merged.transportInfo.method).toBe('public');
   });
 });
 

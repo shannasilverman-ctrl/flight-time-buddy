@@ -1,26 +1,25 @@
-import { ArrowRight } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, ChevronDown } from 'lucide-react';
 import { AirportPicker } from './AirportPicker';
 import { FlightNumberInput } from './FlightNumberInput';
 import { ItineraryPaste } from './ItineraryPaste';
 import { GmailImport } from './GmailImport';
 import { Field, Section, Segmented, Toggle, NumberStepper } from './ui';
 import { VibePicker } from './VibePicker';
-import { getVibe, type VibeId } from '@/lib/vibes';
+import { applyVibe, type VibeId } from '@/lib/vibes';
 import { displayLeaveBy } from '@/lib/engine/risk';
 import { formatClock } from '@/lib/ics';
 import { familiarityForKnownAirport } from '@/lib/storage';
+import { cn } from '@/lib/cn';
 import {
   type DetailedInput,
-  type QuickInput,
-  estimateQuick,
+  estimateDetailed,
   type AirportFamiliarity,
   type KidsAges,
   type TransportMethod,
   type WheelchairAssistance,
   type MobilityPace,
 } from '@/lib/engine';
-
-export type Mode = 'quick' | 'detailed';
 
 // ---------------------------------------------------------------------------
 // Shared: when + where
@@ -105,124 +104,24 @@ function WhenWhere({
 }
 
 // ---------------------------------------------------------------------------
-// Quick mode
+// Planner
 // ---------------------------------------------------------------------------
 
-export function QuickPlanner({
-  value,
-  onChange,
-  vibe,
-  onVibe,
-  onSubmit,
-  canSubmit,
-}: {
-  value: QuickInput;
-  onChange: (next: QuickInput) => void;
-  vibe: VibeId;
-  onVibe: (id: VibeId) => void;
-  onSubmit: () => void;
-  canSubmit: boolean;
-}) {
-  const set = <K extends keyof QuickInput>(key: K, v: QuickInput[K]) =>
-    onChange({ ...value, [key]: v });
-
-  /**
-   * The real cost of each vibe, against this traveller's actual flight.
-   * Returns null until there is enough input to compute anything honest.
-   */
-  const vibePreview = (id: VibeId): string | null => {
-    if (!value.departureDate || !value.departureTime) return null;
-    const r = estimateQuick({ ...value, bufferLevel: getVibe(id).bufferLevel });
-    const leave = displayLeaveBy(r).at;
-    if (Number.isNaN(leave.getTime()) || Number.isNaN(r.departsAt.getTime())) return null;
-    const lead = Math.round((r.departsAt.getTime() - leave.getTime()) / 60000);
-    if (!Number.isFinite(lead) || lead <= 0) return null;
-    const h = Math.floor(lead / 60);
-    const m = lead % 60;
-    const span = h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
-    return `Leave ${formatClock(leave)} · ${span} before departure`;
-  };
-
-  return (
-    <div className="space-y-4">
-      <WhenWhere
-        date={value.departureDate}
-        time={value.departureTime}
-        iata={value.originAirportIata ?? ''}
-        onDate={(v) => set('departureDate', v)}
-        onTime={(v) => set('departureTime', v)}
-        onIata={(v) => set('originAirportIata', v)}
-      />
-
-      <Section
-        title="What kind of trip is this?"
-        description="Pick the one that sounds like your morning."
-      >
-        <VibePicker value={vibe} onChange={onVibe} preview={vibePreview} />
-      </Section>
-
-      <Section
-        title="Getting there"
-        description="Your front door to the terminal kerb."
-      >
-        {/*
-          Quick mode did not ask this while the answer changed nothing. Now
-          that each mode carries its own wait and its own spread, not asking
-          silently assumes the most predictable option — your own car — for
-          everyone, including someone standing on a kerb waiting on a rideshare.
-        */}
-        <Field label="How are you getting there?">
-          <Segmented<TransportMethod>
-            label="Transport method"
-            value={value.transportMethod ?? 'driving'}
-            onChange={(v) => set('transportMethod', v)}
-            options={[
-              { value: 'driving', label: 'My car' },
-              { value: 'uber', label: 'Rideshare' },
-              { value: 'dropoff', label: 'A lift' },
-              { value: 'public', label: 'Transit' },
-            ]}
-          />
-        </Field>
-        <Field
-          label="Travel time"
-          hint="Just the journey itself — we add the wait for your ride, and 10 minutes to get inside, separately."
-        >
-          <NumberStepper
-            label="travel time"
-            value={value.travelMinutes ?? 30}
-            onChange={(v) => set('travelMinutes', v)}
-            min={5}
-            max={240}
-            step={5}
-            suffix="min to the airport"
-          />
-        </Field>
-      </Section>
-
-      <button
-        type="button"
-        className="btn-primary w-full"
-        onClick={onSubmit}
-        disabled={!canSubmit}
-      >
-        Show my timeline
-        <ArrowRight className="h-4 w-4" />
-      </button>
-      {!canSubmit ? (
-        <p className="text-center text-xs text-muted-foreground">
-          Add your departure date and time to continue.
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Detailed mode
-// ---------------------------------------------------------------------------
-
-export function DetailedPlanner({
+/**
+ * One form, not two.
+ *
+ * Quick and Detailed used to be separate modes asking the traveller to
+ * predict, before seeing anything, how much precision they wanted. Measured:
+ * they returned byte-identical answers for the same facts. The four things
+ * that actually live in someone's head — when, where, what kind of trip this
+ * is, and how they're getting there — stay always visible below. Everything
+ * else (bags, security passes, kids, accessibility) already has a sensible
+ * default from `DEFAULT_TRIP_DETAILS` or a remembered preference, so it sits
+ * behind one "More details" disclosure instead of nine always-open sections.
+ * Nothing is lost by collapsing it — reopening it (or hitting Edit on the
+ * result) shows exactly what the engine used.
+ */
+export function Planner({
   value,
   onChange,
   vibe,
@@ -241,6 +140,7 @@ export function DetailedPlanner({
   knownAirports?: string[];
 }) {
   const { flightInfo, travelPreferences, transportInfo, tripDetails } = value;
+  const [showMore, setShowMore] = useState(false);
 
   const setFlight = (patch: Partial<typeof flightInfo>) =>
     onChange({ ...value, flightInfo: { ...flightInfo, ...patch } });
@@ -254,6 +154,23 @@ export function DetailedPlanner({
     setTrip({
       accessibilityNeeds: { ...tripDetails.accessibilityNeeds, ...patch },
     });
+
+  /**
+   * The real cost of each vibe, against this traveller's actual flight.
+   * Returns null until there is enough input to compute anything honest.
+   */
+  const vibePreview = (id: VibeId): string | null => {
+    if (!flightInfo.departureDate || !flightInfo.departureTime) return null;
+    const r = estimateDetailed(applyVibe(value, id));
+    const leave = displayLeaveBy(r).at;
+    if (Number.isNaN(leave.getTime()) || Number.isNaN(r.departsAt.getTime())) return null;
+    const lead = Math.round((r.departsAt.getTime() - leave.getTime()) / 60000);
+    if (!Number.isFinite(lead) || lead <= 0) return null;
+    const h = Math.floor(lead / 60);
+    const m = lead % 60;
+    const span = h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+    return `Leave ${formatClock(leave)} · ${span} before departure`;
+  };
 
   return (
     <div className="space-y-4">
@@ -316,58 +233,29 @@ export function DetailedPlanner({
 
       <Section
         title="What kind of trip is this?"
-        description="Pick the one that sounds like your morning — we'll set the details to match."
+        description="Pick the one that sounds like your morning."
       >
-        <VibePicker value={vibe} onChange={onVibe} />
+        <VibePicker value={vibe} onChange={onVibe} preview={vibePreview} />
       </Section>
 
-      <Section
-        title="Flight number"
-        description="Look it up and we'll fill in your airport — and use your airline's real deadlines."
-      >
-        <FlightNumberInput
-          value={flightInfo.flightNumber}
-          onChange={(v) => setFlight({ flightNumber: v })}
-          onResolved={(r) => {
-            onChange({
-              ...value,
-              flightInfo: {
-                ...flightInfo,
-                flightNumber: r.flightNumber,
-                originAirportIata: r.originAirportIata,
-                destination: r.destinationIata ?? undefined,
-                airline: r.airlineName ?? undefined,
-              },
-              tripDetails: {
-                ...tripDetails,
-                isInternational: r.likelyInternational || tripDetails.isInternational,
-              },
-            });
-          }}
-        />
-        <Toggle
-          label="International departure"
-          description="Adds customs and longer screening time, and stricter airline cutoffs."
-          checked={tripDetails.isInternational}
-          onChange={(v) => setTrip({ isInternational: v })}
-        />
-      </Section>
-
-      <Section title="Getting there">
-        <Field label="How are you travelling?">
+      <Section title="Getting there" description="Your front door to the terminal kerb.">
+        <Field label="How are you getting there?">
           <Segmented<TransportMethod>
             label="Transport method"
             value={transportInfo.method}
             onChange={(v) => setTransport({ method: v })}
             options={[
-              { value: 'driving', label: 'Drive' },
+              { value: 'driving', label: 'My car' },
               { value: 'uber', label: 'Rideshare' },
-              { value: 'dropoff', label: 'Drop-off' },
+              { value: 'dropoff', label: 'A lift' },
               { value: 'public', label: 'Transit' },
             ]}
           />
         </Field>
-        <Field label="Travel time">
+        <Field
+          label="Travel time"
+          hint="Just the journey itself — we add the wait for your ride, and 10 minutes to get inside, separately."
+        >
           <NumberStepper
             label="travel time"
             value={transportInfo.estimatedTravelTime}
@@ -386,208 +274,267 @@ export function DetailedPlanner({
         />
       </Section>
 
-      <Section
-        title="Bags"
-        description="Count what you're actually carrying — a carry-on and a checked bag is the normal case, not a choice between them."
+      {/*
+        Everything below is a real input the engine uses, but not one of the
+        four things a traveller actually carries in their head before they've
+        seen a plan. It defaults to collapsed, seeded from DEFAULT_TRIP_DETAILS
+        and remembered preferences, so leaving it untouched still produces a
+        real answer — not a placeholder one.
+      */}
+      <button
+        type="button"
+        onClick={() => setShowMore((s) => !s)}
+        aria-expanded={showMore}
+        aria-controls="ftb-more-details"
+        className="btn-ghost w-full justify-between"
       >
-        <Field label="Personal items" hint="Under the seat — handbag, laptop bag.">
-          <NumberStepper
-            label="personal items"
-            value={tripDetails.personalItemCount ?? 0}
-            onChange={(v) => setTrip({ personalItemCount: v })}
-            min={0}
-            max={6}
-            suffix={(tripDetails.personalItemCount ?? 0) === 1 ? 'item' : 'items'}
-          />
-        </Field>
-        <Field label="Carry-on bags" hint="Overhead bin — each one is another tray at the X-ray.">
-          <NumberStepper
-            label="carry-on bags"
-            value={tripDetails.carryOnCount ?? 1}
-            onChange={(v) => setTrip({ carryOnCount: v })}
-            min={0}
-            max={6}
-            suffix={(tripDetails.carryOnCount ?? 1) === 1 ? 'bag' : 'bags'}
-          />
-        </Field>
-        <Field label="Checked bags" hint="These set the airline's bag-drop deadline.">
-          <NumberStepper
-            label="checked bags"
-            value={tripDetails.numberOfBags}
-            onChange={(v) =>
-              setTrip({
-                numberOfBags: v,
-                // bagType is derived now, never asked. Checked bags dominate
-                // because they bring a hard counter cutoff with them.
-                bagType: v > 0 ? 'checked'
-                  : (tripDetails.carryOnCount ?? 1) > 0 ? 'carry_on_only'
-                  : 'personal_item_only',
-              })
-            }
-            min={0}
-            max={9}
-            suffix={tripDetails.numberOfBags === 1 ? 'bag' : 'bags'}
-          />
-        </Field>
-        {tripDetails.numberOfBags > 0 ? (
-          <Toggle
-            label="Oversized or special items"
-            description="Skis, golf clubs, instruments, car seats."
-            checked={tripDetails.hasOversizedBags}
-            onChange={(v) => setTrip({ hasOversizedBags: v })}
-          />
-        ) : null}
-      </Section>
+        <span>
+          {showMore ? 'Hide extra details' : 'More details — bags, security, kids, accessibility'}
+        </span>
+        <ChevronDown
+          aria-hidden="true"
+          className={cn('h-4 w-4 shrink-0 transition-transform', showMore && 'rotate-180')}
+        />
+      </button>
 
-      <Section title="Security">
-        <Toggle
-          label="TSA PreCheck"
-          checked={travelPreferences.hasPreCheck}
-          onChange={(v) => setPrefs({ hasPreCheck: v })}
-        />
-        <Toggle
-          label="Global Entry"
-          checked={travelPreferences.hasGlobalEntry}
-          onChange={(v) => setPrefs({ hasGlobalEntry: v })}
-        />
-        <Toggle
-          label="CLEAR"
-          checked={travelPreferences.hasClearPass}
-          onChange={(v) => setPrefs({ hasClearPass: v })}
-        />
-      </Section>
-
-      <Section title="This airport">
-        <Field label="How well do you know it?">
-          <Segmented<AirportFamiliarity>
-            label="Airport familiarity"
-            value={tripDetails.airportFamiliarity}
-            onChange={(v) => setTrip({ airportFamiliarity: v })}
-            options={[
-              { value: 'first_time', label: 'First time' },
-              { value: 'occasional', label: 'Sometimes' },
-              { value: 'frequent', label: 'Know it well' },
-            ]}
-          />
-        </Field>
-      </Section>
-
-      <Section title="Travelling with kids">
-        <Toggle
-          label="I have kids with me"
-          checked={tripDetails.travelingWithKids}
-          onChange={(v) =>
-            setTrip({
-              travelingWithKids: v,
-              numberOfKids: v ? Math.max(1, tripDetails.numberOfKids) : 0,
-            })
-          }
-        />
-        {tripDetails.travelingWithKids ? (
-          <>
-            <Field label="How many?">
-              <NumberStepper
-                label="kids"
-                value={tripDetails.numberOfKids}
-                onChange={(v) => setTrip({ numberOfKids: v })}
-                min={1}
-                max={9}
-                suffix={tripDetails.numberOfKids === 1 ? 'child' : 'children'}
-              />
-            </Field>
-            <Field label="Ages">
-              <Segmented<KidsAges>
-                label="Kids ages"
-                value={tripDetails.kidsAges}
-                onChange={(v) => setTrip({ kidsAges: v })}
-                options={[
-                  { value: 'infant', label: 'Infant' },
-                  { value: 'toddler', label: 'Toddler' },
-                  { value: 'child', label: 'Child' },
-                  { value: 'mixed', label: 'Mixed' },
-                ]}
-              />
-            </Field>
-            <Toggle
-              label="Bringing a stroller"
-              description="Wheeled to the jet bridge, then collapsed, tagged and handed over."
-              checked={tripDetails.hasStroller}
-              onChange={(v) => setTrip({ hasStroller: v })}
+      {showMore ? (
+        <div id="ftb-more-details" className="space-y-4">
+          <Section
+            title="Flight number"
+            description="Look it up and we'll fill in your airport — and use your airline's real deadlines."
+          >
+            <FlightNumberInput
+              value={flightInfo.flightNumber}
+              onChange={(v) => setFlight({ flightNumber: v })}
+              onResolved={(r) => {
+                onChange({
+                  ...value,
+                  flightInfo: {
+                    ...flightInfo,
+                    flightNumber: r.flightNumber,
+                    originAirportIata: r.originAirportIata,
+                    destination: r.destinationIata ?? undefined,
+                    airline: r.airlineName ?? undefined,
+                  },
+                  tripDetails: {
+                    ...tripDetails,
+                    isInternational: r.likelyInternational || tripDetails.isInternational,
+                  },
+                });
+              }}
             />
-            <Field label="Car seats" hint="Checked at the counter or tagged at the gate.">
+            <Toggle
+              label="International departure"
+              description="Adds customs and longer screening time, and stricter airline cutoffs."
+              checked={tripDetails.isInternational}
+              onChange={(v) => setTrip({ isInternational: v })}
+            />
+          </Section>
+
+          <Section
+            title="Bags"
+            description="Count what you're actually carrying — a carry-on and a checked bag is the normal case, not a choice between them."
+          >
+            <Field label="Personal items" hint="Under the seat — handbag, laptop bag.">
               <NumberStepper
-                label="car seats"
-                value={tripDetails.carSeatCount ?? 0}
-                onChange={(v) => setTrip({ carSeatCount: v })}
+                label="personal items"
+                value={tripDetails.personalItemCount ?? 0}
+                onChange={(v) => setTrip({ personalItemCount: v })}
                 min={0}
-                max={4}
-                suffix={(tripDetails.carSeatCount ?? 0) === 1 ? 'seat' : 'seats'}
+                max={6}
+                suffix={(tripDetails.personalItemCount ?? 0) === 1 ? 'item' : 'items'}
               />
             </Field>
-            <Toggle
-              label="Bringing a car seat"
-              checked={tripDetails.hasCarSeat ?? false}
-              onChange={(v) => setTrip({ hasCarSeat: v })}
-            />
-            {tripDetails.kidsAges === 'infant' || tripDetails.kidsAges === 'mixed' ? (
+            <Field label="Carry-on bags" hint="Overhead bin — each one is another tray at the X-ray.">
+              <NumberStepper
+                label="carry-on bags"
+                value={tripDetails.carryOnCount ?? 1}
+                onChange={(v) => setTrip({ carryOnCount: v })}
+                min={0}
+                max={6}
+                suffix={(tripDetails.carryOnCount ?? 1) === 1 ? 'bag' : 'bags'}
+              />
+            </Field>
+            <Field label="Checked bags" hint="These set the airline's bag-drop deadline.">
+              <NumberStepper
+                label="checked bags"
+                value={tripDetails.numberOfBags}
+                onChange={(v) =>
+                  setTrip({
+                    numberOfBags: v,
+                    // bagType is derived now, never asked. Checked bags dominate
+                    // because they bring a hard counter cutoff with them.
+                    bagType: v > 0 ? 'checked'
+                      : (tripDetails.carryOnCount ?? 1) > 0 ? 'carry_on_only'
+                      : 'personal_item_only',
+                  })
+                }
+                min={0}
+                max={9}
+                suffix={tripDetails.numberOfBags === 1 ? 'bag' : 'bags'}
+              />
+            </Field>
+            {tripDetails.numberOfBags > 0 ? (
               <Toggle
-                label="Infant flies on a lap, not their own seat"
-                checked={tripDetails.lapInfant ?? false}
-                onChange={(v) => setTrip({ lapInfant: v })}
+                label="Oversized or special items"
+                description="Skis, golf clubs, instruments, car seats."
+                checked={tripDetails.hasOversizedBags}
+                onChange={(v) => setTrip({ hasOversizedBags: v })}
               />
             ) : null}
-          </>
-        ) : null}
-      </Section>
+          </Section>
 
-      <Section
-        title="Accessibility"
-        description="We'll build in the time these actually take."
-      >
-        <Toggle
-          label="I have accessibility needs"
-          checked={tripDetails.accessibilityNeeds.enabled}
-          onChange={(v) => setAccess({ enabled: v })}
-        />
-        {tripDetails.accessibilityNeeds.enabled ? (
-          <>
-            <Field label="Wheelchair">
-              <Segmented<WheelchairAssistance>
-                label="Wheelchair assistance"
-                value={tripDetails.accessibilityNeeds.wheelchairAssistance}
-                onChange={(v) => setAccess({ wheelchairAssistance: v })}
+          <Section title="Security">
+            <Toggle
+              label="TSA PreCheck"
+              checked={travelPreferences.hasPreCheck}
+              onChange={(v) => setPrefs({ hasPreCheck: v })}
+            />
+            <Toggle
+              label="Global Entry"
+              checked={travelPreferences.hasGlobalEntry}
+              onChange={(v) => setPrefs({ hasGlobalEntry: v })}
+            />
+            <Toggle
+              label="CLEAR"
+              checked={travelPreferences.hasClearPass}
+              onChange={(v) => setPrefs({ hasClearPass: v })}
+            />
+          </Section>
+
+          <Section title="This airport">
+            <Field label="How well do you know it?">
+              <Segmented<AirportFamiliarity>
+                label="Airport familiarity"
+                value={tripDetails.airportFamiliarity}
+                onChange={(v) => setTrip({ airportFamiliarity: v })}
                 options={[
-                  { value: 'none', label: 'None' },
-                  { value: 'own_wheelchair', label: 'My own' },
-                  { value: 'airport_wheelchair', label: 'Airport' },
+                  { value: 'first_time', label: 'First time' },
+                  { value: 'occasional', label: 'Sometimes' },
+                  { value: 'frequent', label: 'Know it well' },
                 ]}
               />
             </Field>
-            <Field label="Pace">
-              <Segmented<MobilityPace>
-                label="Mobility pace"
-                value={tripDetails.accessibilityNeeds.mobilityPace}
-                onChange={(v) => setAccess({ mobilityPace: v })}
-                options={[
-                  { value: 'standard', label: 'Standard' },
-                  { value: 'slower', label: 'Slower' },
-                  { value: 'requires_extra_time', label: 'Extra time' },
-                ]}
-              />
-            </Field>
+          </Section>
+
+          <Section title="Travelling with kids">
             <Toggle
-              label="Service animal"
-              checked={tripDetails.accessibilityNeeds.serviceAnimal}
-              onChange={(v) => setAccess({ serviceAnimal: v })}
+              label="I have kids with me"
+              checked={tripDetails.travelingWithKids}
+              onChange={(v) =>
+                setTrip({
+                  travelingWithKids: v,
+                  numberOfKids: v ? Math.max(1, tripDetails.numberOfKids) : 0,
+                })
+              }
             />
+            {tripDetails.travelingWithKids ? (
+              <>
+                <Field label="How many?">
+                  <NumberStepper
+                    label="kids"
+                    value={tripDetails.numberOfKids}
+                    onChange={(v) => setTrip({ numberOfKids: v })}
+                    min={1}
+                    max={9}
+                    suffix={tripDetails.numberOfKids === 1 ? 'child' : 'children'}
+                  />
+                </Field>
+                <Field label="Ages">
+                  <Segmented<KidsAges>
+                    label="Kids ages"
+                    value={tripDetails.kidsAges}
+                    onChange={(v) => setTrip({ kidsAges: v })}
+                    options={[
+                      { value: 'infant', label: 'Infant' },
+                      { value: 'toddler', label: 'Toddler' },
+                      { value: 'child', label: 'Child' },
+                      { value: 'mixed', label: 'Mixed' },
+                    ]}
+                  />
+                </Field>
+                <Toggle
+                  label="Bringing a stroller"
+                  description="Wheeled to the jet bridge, then collapsed, tagged and handed over."
+                  checked={tripDetails.hasStroller}
+                  onChange={(v) => setTrip({ hasStroller: v })}
+                />
+                <Field label="Car seats" hint="Checked at the counter or tagged at the gate.">
+                  <NumberStepper
+                    label="car seats"
+                    value={tripDetails.carSeatCount ?? 0}
+                    onChange={(v) => setTrip({ carSeatCount: v })}
+                    min={0}
+                    max={4}
+                    suffix={(tripDetails.carSeatCount ?? 0) === 1 ? 'seat' : 'seats'}
+                  />
+                </Field>
+                <Toggle
+                  label="Bringing a car seat"
+                  checked={tripDetails.hasCarSeat ?? false}
+                  onChange={(v) => setTrip({ hasCarSeat: v })}
+                />
+                {tripDetails.kidsAges === 'infant' || tripDetails.kidsAges === 'mixed' ? (
+                  <Toggle
+                    label="Infant flies on a lap, not their own seat"
+                    checked={tripDetails.lapInfant ?? false}
+                    onChange={(v) => setTrip({ lapInfant: v })}
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </Section>
+
+          <Section
+            title="Accessibility"
+            description="We'll build in the time these actually take."
+          >
             <Toggle
-              label="Priority boarding"
-              checked={tripDetails.accessibilityNeeds.priorityBoarding}
-              onChange={(v) => setAccess({ priorityBoarding: v })}
+              label="I have accessibility needs"
+              checked={tripDetails.accessibilityNeeds.enabled}
+              onChange={(v) => setAccess({ enabled: v })}
             />
-          </>
-        ) : null}
-      </Section>
+            {tripDetails.accessibilityNeeds.enabled ? (
+              <>
+                <Field label="Wheelchair">
+                  <Segmented<WheelchairAssistance>
+                    label="Wheelchair assistance"
+                    value={tripDetails.accessibilityNeeds.wheelchairAssistance}
+                    onChange={(v) => setAccess({ wheelchairAssistance: v })}
+                    options={[
+                      { value: 'none', label: 'None' },
+                      { value: 'own_wheelchair', label: 'My own' },
+                      { value: 'airport_wheelchair', label: 'Airport' },
+                    ]}
+                  />
+                </Field>
+                <Field label="Pace">
+                  <Segmented<MobilityPace>
+                    label="Mobility pace"
+                    value={tripDetails.accessibilityNeeds.mobilityPace}
+                    onChange={(v) => setAccess({ mobilityPace: v })}
+                    options={[
+                      { value: 'standard', label: 'Standard' },
+                      { value: 'slower', label: 'Slower' },
+                      { value: 'requires_extra_time', label: 'Extra time' },
+                    ]}
+                  />
+                </Field>
+                <Toggle
+                  label="Service animal"
+                  checked={tripDetails.accessibilityNeeds.serviceAnimal}
+                  onChange={(v) => setAccess({ serviceAnimal: v })}
+                />
+                <Toggle
+                  label="Priority boarding"
+                  checked={tripDetails.accessibilityNeeds.priorityBoarding}
+                  onChange={(v) => setAccess({ priorityBoarding: v })}
+                />
+              </>
+            ) : null}
+          </Section>
+        </div>
+      ) : null}
 
       <button
         type="button"

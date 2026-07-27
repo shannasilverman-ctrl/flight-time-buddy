@@ -392,9 +392,9 @@ export function TimelineView({
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               {knownAirline ? `${result.airline.name} deadlines` : 'Typical airline deadlines'}
             </p>
-            {/* Quick mode never asks which airline you're on, so these are
-                conservative defaults. Presenting a guess as your carrier's
-                published policy — in alarm red — is not honest. */}
+            {/* The flight number is optional and collapsed by default, so most
+                plans never resolve a real airline. Presenting a guess as your
+                carrier's published policy — in alarm red — is not honest. */}
             {!knownAirline ? (
               <p className="text-xs text-muted-foreground">
                 Estimates for a typical carrier. Cutoffs vary a lot — Southwest closes
