@@ -68,11 +68,29 @@ describe('formatCountdown', () => {
 });
 
 describe('tickIntervalMs', () => {
-  it('ticks slowly when far out and every second when close', () => {
-    const { leaveBy, now } = at(300);
-    expect(tickIntervalMs(countdownFor(leaveBy, now))).toBe(30_000);
+  it('only ticks per-second when seconds are actually on screen', () => {
+    // A number twitching 3,600 times an hour is an attention weapon, and it
+    // burns battery in a pocket. Per-second repaints are reserved for the
+    // final stretch, which is the only phase that renders seconds.
+    for (const mins of [300, 120, 45, 20]) {
+      const { leaveBy, now } = at(mins);
+      expect(tickIntervalMs(countdownFor(leaveBy, now)), `${mins} min`).toBe(20_000);
+    }
+    for (const mins of [15, 5, 0, -3]) {
+      const { leaveBy, now } = at(mins);
+      expect(tickIntervalMs(countdownFor(leaveBy, now)), `${mins} min`).toBe(1_000);
+    }
+  });
+});
 
-    const near = at(20);
-    expect(tickIntervalMs(countdownFor(near.leaveBy, near.now))).toBe(1_000);
+describe('display cadence', () => {
+  it('shows seconds only once they can be acted on', () => {
+    const fmt = (m: number) => {
+      const { leaveBy, now } = at(m);
+      return formatCountdown(countdownFor(leaveBy, now));
+    };
+    expect(fmt(300)).toBe('5h 00m');   // hours: no seconds
+    expect(fmt(47)).toBe('47m');       // soon: no seconds, no twitching
+    expect(fmt(12)).toMatch(/^12m \d{2}s$/); // imminent: seconds matter now
   });
 });

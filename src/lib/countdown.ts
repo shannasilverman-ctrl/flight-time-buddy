@@ -70,11 +70,22 @@ export function countdownFor(leaveBy: Date, now: Date): CountdownState {
   return { phase, minutesUntil, hours, minutes, seconds, headline, detail };
 }
 
-/** "2h 14m" / "14m 06s" — seconds only appear once they matter. */
+/**
+ * "2h 14m" / "47m" / "7m 41s"
+ *
+ * Seconds appear only inside the final stretch. Flighty shows minutes rather
+ * than seconds on purpose: a number twitching 3,600 times an hour is an
+ * attention weapon, and the extra digit tells a traveller nothing they can act
+ * on until the last few minutes.
+ */
 export function formatCountdown(c: CountdownState): string {
   if (c.hours > 0) return `${c.hours}h ${String(c.minutes).padStart(2, '0')}m`;
-  if (c.minutes > 0) return `${c.minutes}m ${String(c.seconds).padStart(2, '0')}s`;
-  return `${c.seconds}s`;
+  if (c.phase === 'imminent' || c.minutes === 0) {
+    return c.minutes > 0
+      ? `${c.minutes}m ${String(c.seconds).padStart(2, '0')}s`
+      : `${c.seconds}s`;
+  }
+  return `${c.minutes}m`;
 }
 
 /**
@@ -84,5 +95,6 @@ export function formatCountdown(c: CountdownState): string {
  * pocket. Inside the last hour the seconds are the point.
  */
 export function tickIntervalMs(c: CountdownState): number {
-  return c.minutesUntil > 60 ? 30_000 : 1_000;
+  // Only the final stretch shows seconds, so only it needs a per-second tick.
+  return c.phase === 'imminent' || c.phase === 'now' ? 1_000 : 20_000;
 }

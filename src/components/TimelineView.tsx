@@ -7,7 +7,8 @@ import {
 import { useMemo } from 'react';
 import type { StepIcon, TimelineResult } from '@/lib/engine';
 import { riskProfile, describeRisk, hasTighterOption } from '@/lib/engine/risk';
-import { Countdown } from './Countdown';
+import { useCountdown, useWakeLock } from './Countdown';
+import { formatCountdown } from '@/lib/countdown';
 import { formatClock, downloadIcs } from '@/lib/ics';
 import { shareTimeline, buildShareText, copyText } from '@/lib/share';
 import { cn } from '@/lib/cn';
@@ -53,6 +54,9 @@ export function TimelineView({
   const [shareMsg, setShareMsg] = useState<string | null>(null);
   const risk = useMemo(() => riskProfile(result), [result]);
   const showTighter = useMemo(() => hasTighterOption(result), [result]);
+  const countdown = useCountdown(result.leaveBy);
+  const urgent = countdown.phase === 'now' || countdown.phase === 'late';
+  useWakeLock(countdown.phase === 'imminent' || countdown.phase === 'now');
   /** False when we fell back to the conservative default carrier. */
   const knownAirline = result.airline.code !== '';
 
@@ -126,13 +130,14 @@ export function TimelineView({
 
   return (
     <div className="space-y-5">
-      {/* The live clock. Without this the app answers once and goes inert —
-          a lookup table you have to remember to consult. */}
-      <Countdown leaveBy={result.leaveBy} />
-
       {/* The answer */}
-      <section className="card-lift animate-rise overflow-hidden">
-        <div className="space-y-1 border-b border-border bg-primary-soft/60 px-5 py-4">
+      <section
+        className={cn(
+          'card-lift animate-rise overflow-hidden',
+          urgent && 'ring-2 ring-accent',
+        )}
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-border bg-primary-soft/60 px-5 py-4">
           <p className="text-sm font-medium text-muted-foreground">{dateLabel}</p>
           {flightNumber ? (
             <p className="text-sm font-semibold text-foreground">Flight {flightNumber}</p>
@@ -140,14 +145,32 @@ export function TimelineView({
         </div>
 
         <div className="space-y-4 px-5 py-6">
-          <div>
-            {/* A heading, so screen-reader heading navigation lands on the
-                answer instead of skipping past it to "Your plan". */}
+          <div aria-live="polite" aria-atomic="true">
+            {/* THE COUNTDOWN IS THE HERO.
+                This screen used to lead with a static clock time at 52px and
+                bury the live countdown at 18px in a corner above it — the
+                hierarchy exactly inverted. The clock time is what you write
+                down; the countdown is what you actually watch. */}
             <h2 className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
-              Leave by
+              {countdown.phase === 'late'
+                ? 'You should have left'
+                : countdown.phase === 'now'
+                  ? 'Time to go'
+                  : 'Leave in'}
             </h2>
-            <p className="tnum mt-1 font-bold text-primary text-hero">
-              {formatClock(result.leaveBy)}
+
+            {countdown.phase === 'now' || countdown.phase === 'late' ? (
+              <p className="mt-1 font-bold text-accent text-hero">Leave now</p>
+            ) : (
+              <p className="tnum mt-1 font-bold text-primary text-hero">
+                {formatCountdown(countdown)}
+              </p>
+            )}
+
+            <p className="mt-1 text-lg font-medium text-muted-foreground">
+              {countdown.phase === 'now' || countdown.phase === 'late'
+                ? `You planned to leave at ${formatClock(result.leaveBy)}`
+                : `that's ${formatClock(result.leaveBy)}`}
             </p>
             {/* A 12:30 AM flight means leaving the previous evening. Burying
                 that under a header showing the FLIGHT's date is a 24-hour

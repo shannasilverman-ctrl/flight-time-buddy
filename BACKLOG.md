@@ -27,7 +27,7 @@ say so plainly in the commit message rather than asserting success.
 
 ## P0 — Correctness and trust
 
-- [ ] **Invert the result hierarchy.** The live countdown renders at 18px in a
+- [x] **Invert the result hierarchy.** The live countdown renders at 18px in a
       corner while a static clock time gets 52px. The countdown is the only
       thing that moves and the only reason to keep the tab open; the clock time
       is what you write down. Swap them: `LEAVE IN / 1h 47m` at ~80px as the
@@ -184,3 +184,5 @@ say so plainly in the commit message rather than asserting success.
 - [x] Itinerary paste
 - [x] 35 → 3,271 airports (OurAirports, public domain) with honest tiering
 - [x] Identity: The Dial, with optical size variants
+- [x] Result hierarchy inverted — the countdown is the hero, the clock time is
+      the caption; seconds only render inside the final stretch

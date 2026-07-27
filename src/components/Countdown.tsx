@@ -1,24 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
-import { Clock, DoorOpen, AlertTriangle, Hourglass } from 'lucide-react';
-import { countdownFor, formatCountdown, tickIntervalMs, type CountdownState } from '@/lib/countdown';
-import { cn } from '@/lib/cn';
-
-const ICONS = {
-  far: Hourglass,
-  soon: Clock,
-  imminent: Clock,
-  now: DoorOpen,
-  late: AlertTriangle,
-} as const;
+import { countdownFor, tickIntervalMs, type CountdownState } from '@/lib/countdown';
 
 /**
- * The live clock.
+ * The live clock, as a hook.
  *
- * Re-ticks on an interval scaled to urgency, and holds a screen wake lock once
- * we are inside the final stretch so a phone propped on the counter does not
- * black out at the moment it matters.
+ * Extracted from the old card component so the countdown can BE the hero
+ * rather than sit above it. The result screen previously rendered a static
+ * clock time at 52px and this — the only thing on screen that moves, and the
+ * only reason to keep the tab open — at 18px in a corner. The clock time is
+ * what you write down; the countdown is what you watch.
+ *
+ * Two details decide whether this works on a phone:
+ *
+ *   - The tick rate follows the phase, so a per-second repaint only happens
+ *     when seconds are actually on screen.
+ *   - It recomputes on `visibilitychange`. Mobile throttles background timers
+ *     hard, so a pocketed phone would otherwise surface a stale figure at
+ *     exactly the wrong moment.
+ *
+ * The timer derives from an absolute target every tick and never decrements,
+ * so it cannot accumulate drift, and it re-aligns to the second boundary so
+ * the digit changes when the wall clock does.
  */
-export function Countdown({ leaveBy }: { leaveBy: Date }) {
+export function useCountdown(leaveBy: Date): CountdownState {
   const [state, setState] = useState<CountdownState>(() => countdownFor(leaveBy, new Date()));
   const timer = useRef<number | undefined>(undefined);
 
@@ -29,18 +33,15 @@ export function Countdown({ leaveBy }: { leaveBy: Date }) {
       if (cancelled) return;
       const next = countdownFor(leaveBy, new Date());
       setState(next);
-      timer.current = window.setTimeout(schedule, tickIntervalMs(next));
+
+      const interval = tickIntervalMs(next);
+      // Land on the boundary rather than drifting a few ms later each time.
+      const delay = interval - (Date.now() % interval);
+      timer.current = window.setTimeout(schedule, delay);
     };
 
     schedule();
 
-    /**
-     * Recompute immediately on return to the tab.
-     *
-     * Background timers are throttled hard on mobile, so a phone that has been
-     * in a pocket for an hour would otherwise show a stale figure at exactly
-     * the wrong moment.
-     */
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         window.clearTimeout(timer.current);
@@ -56,16 +57,28 @@ export function Countdown({ leaveBy }: { leaveBy: Date }) {
     };
   }, [leaveBy]);
 
-  // Keep the screen awake once it is nearly time.
-  const wakeLock = useRef<WakeLockSentinel | null>(null);
+  return state;
+}
+
+/**
+ * Keep the screen awake once it is nearly time, so a phone propped on the
+ * kitchen counter does not black out at the moment you are watching it.
+ */
+export function useWakeLock(active: boolean) {
+  const sentinel = useRef<WakeLockSentinel | null>(null);
+
   useEffect(() => {
-    const wants = state.phase === 'imminent' || state.phase === 'now';
-    let released = false;
+    let cancelled = false;
 
     const acquire = async () => {
       try {
-        if (wants && !wakeLock.current && 'wakeLock' in navigator) {
-          wakeLock.current = await navigator.wakeLock.request('screen');
+        if (active && !sentinel.current && 'wakeLock' in navigator) {
+          const lock = await navigator.wakeLock.request('screen');
+          if (cancelled) {
+            void lock.release().catch(() => {});
+          } else {
+            sentinel.current = lock;
+          }
         }
       } catch {
         // Denied or unsupported — the countdown still works.
@@ -74,74 +87,11 @@ export function Countdown({ leaveBy }: { leaveBy: Date }) {
     void acquire();
 
     return () => {
-      if (released) return;
-      released = true;
-      if (!wants && wakeLock.current) {
-        void wakeLock.current.release().catch(() => {});
-        wakeLock.current = null;
+      cancelled = true;
+      if (!active && sentinel.current) {
+        void sentinel.current.release().catch(() => {});
+        sentinel.current = null;
       }
     };
-  }, [state.phase]);
-
-  const Icon = ICONS[state.phase];
-  const urgent = state.phase === 'now' || state.phase === 'late';
-
-  return (
-    <section
-      className={cn(
-        'flex items-center gap-3.5 rounded-[var(--radius)] border px-4 py-3.5',
-        urgent
-          ? 'border-transparent bg-accent text-accent-foreground'
-          : state.phase === 'imminent'
-            ? 'border-transparent bg-primary-soft'
-            : 'border-border bg-surface',
-      )}
-      aria-live="polite"
-      aria-atomic="true"
-    >
-      <span
-        className={cn(
-          'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
-          urgent ? 'bg-accent-foreground/15' : 'bg-muted',
-        )}
-      >
-        <Icon
-          className={cn(
-            'h-5 w-5',
-            urgent ? 'text-accent-foreground' : 'text-muted-foreground',
-          )}
-        />
-      </span>
-
-      <div className="min-w-0 flex-1">
-        <p
-          className={cn(
-            'text-sm font-semibold',
-            urgent ? 'text-accent-foreground' : 'text-foreground',
-          )}
-        >
-          {state.headline}
-        </p>
-        <p
-          className={cn(
-            'text-xs',
-            urgent ? 'text-accent-foreground/80' : 'text-muted-foreground',
-          )}
-        >
-          {state.detail}
-        </p>
-      </div>
-
-      {state.phase !== 'now' && state.phase !== 'late' ? (
-        <p
-          className={cn(
-            'tnum shrink-0 text-lg font-bold',
-            state.phase === 'imminent' ? 'text-primary' : 'text-foreground',
-          )}
-        >
-          {formatCountdown(state)}
-        </p>
-      ) : null}
-    </section>
-  );
+  }, [active]);
 }
