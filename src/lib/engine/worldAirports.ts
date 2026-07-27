@@ -97,6 +97,22 @@ export function loadWorldAirports(): Promise<WorldAirportRow[]> {
   return inflight;
 }
 
+/**
+ * Latitude and longitude for an airport, when we have them.
+ *
+ * The dataset has carried these all along; toProfile simply dropped them
+ * because nothing needed them until the drive could be estimated from distance.
+ * Returns null rather than a guess — a wrong coordinate would produce a
+ * confident, wrong travel time, which is worse than asking.
+ */
+export function airportCoords(iata?: string | null): { lat: number; lon: number } | null {
+  if (!iata || !cache) return null;
+  const code = iata.trim().toUpperCase();
+  const row = cache.find((r) => r.i === code);
+  if (!row || !Number.isFinite(row.la) || !Number.isFinite(row.lo)) return null;
+  return { lat: row.la, lon: row.lo };
+}
+
 /** True once the dataset is in memory. */
 export function worldAirportsReady(): boolean {
   return cache !== null;

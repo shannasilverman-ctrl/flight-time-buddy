@@ -6,6 +6,7 @@ import { GmailImport } from './GmailImport';
 import { Field, Section, Segmented, Toggle, NumberStepper } from './ui';
 import { VibePicker } from './VibePicker';
 import { Disclosure } from './Disclosure';
+import { TravelTimeEstimate } from './TravelTimeEstimate';
 import { getVibe, type VibeId } from '@/lib/vibes';
 import { displayLeaveBy } from '@/lib/engine/risk';
 import { formatClock } from '@/lib/ics';
@@ -207,6 +208,12 @@ export function QuickPlanner({
             suffix="min to the airport"
           />
         </Field>
+        <TravelTimeEstimate
+          iata={value.originAirportIata}
+          departureDate={value.departureDate}
+          departureTime={value.departureTime}
+          onEstimate={(m) => set('travelMinutes', m)}
+        />
       </Section>
 
       <button
@@ -387,6 +394,12 @@ export function DetailedPlanner({
             suffix="min to the airport"
           />
         </Field>
+        <TravelTimeEstimate
+          iata={flightInfo.originAirportIata}
+          departureDate={flightInfo.departureDate}
+          departureTime={flightInfo.departureTime}
+          onEstimate={(m) => setTransport({ estimatedTravelTime: m })}
+        />
         <Toggle
           label="I need to park"
           description="Adds time to park and ride the shuttle."
