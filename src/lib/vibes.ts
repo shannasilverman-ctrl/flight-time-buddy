@@ -10,8 +10,25 @@ import type { BufferLevel, DetailedInput, TravelStyle } from './engine';
  *
  * Nobody thinks "I am ultra-conservative about airports". They think "I want to
  * sit down with a coffee" or "I'm doing this with a toddler". So the vibe IS
- * the question: pick the sentence that sounds like your morning, and we set the
- * knobs. Every one of them stays adjustable underneath for anyone who wants it.
+ * the question: pick the sentence that sounds like your morning.
+ *
+ * ## The rule, learned the hard way
+ *
+ * A vibe expresses a PREFERENCE — how much cushion you want. It must never
+ * assert a FACT that has its own field.
+ *
+ * The first cut broke this. "Running for the gate" set bagType to carry-on and
+ * familiarity to "know it well", so choosing it silently downgraded a checked
+ * bag the traveller had entered and overwrote "first time at this airport".
+ * The card and the fields below it then disagreed, and the card won without
+ * saying so. "Lounge and unwind" was worse in a quieter way: its copy claimed
+ * "bags checked" while setting nothing, so it simply described a trip the
+ * traveller was not taking.
+ *
+ * So: a vibe may OPEN a section — turning on "travelling with kids" reveals
+ * questions rather than answering them — but it may never overwrite an answer.
+ * Bags and familiarity are pure facts with no bearing on pace, so no vibe
+ * touches them at all.
  */
 export type VibeId = 'sprint' | 'standard' | 'coffee' | 'lounge' | 'kids' | 'slow';
 
@@ -30,7 +47,7 @@ export const VIBES: Vibe[] = [
     id: 'sprint',
     emoji: '🏃',
     title: 'Running for the gate',
-    blurb: "Carry-on only, you know this airport, and you'd rather be last on than early.",
+    blurb: 'The least cushion we will recommend. You would rather be last on than sit at the gate.',
     bufferLevel: 1,
     travelStyle: 'adventurous',
   },
@@ -38,7 +55,7 @@ export const VIBES: Vibe[] = [
     id: 'standard',
     emoji: '🎧',
     title: 'Just get me there on time',
-    blurb: 'No drama, no dawdling. The sensible middle.',
+    blurb: 'The sensible middle. Enough slack for an ordinary bad day.',
     bufferLevel: 3,
     travelStyle: 'balanced',
   },
@@ -46,7 +63,7 @@ export const VIBES: Vibe[] = [
     id: 'coffee',
     emoji: '☕',
     title: 'Coffee, then the gate',
-    blurb: 'Through security with enough time to sit down and buy a flat white.',
+    blurb: 'Through security with time to sit down and buy a coffee.',
     bufferLevel: 4,
     travelStyle: 'conservative',
   },
@@ -54,7 +71,7 @@ export const VIBES: Vibe[] = [
     id: 'lounge',
     emoji: '🛋️',
     title: 'Lounge and unwind',
-    blurb: 'Bags checked, shoes off, a proper hour on the other side.',
+    blurb: 'A proper hour on the far side. Shoes off, nothing to watch the clock for.',
     bufferLevel: 6,
     travelStyle: 'ultra_conservative',
   },
@@ -62,7 +79,7 @@ export const VIBES: Vibe[] = [
     id: 'kids',
     emoji: '🧸',
     title: 'Doing this with kids',
-    blurb: 'Stroller, snacks, a bathroom stop you did not plan for.',
+    blurb: 'Extra cushion for the pace kids actually move at. Opens the kids questions below.',
     bufferLevel: 5,
     travelStyle: 'conservative',
   },
@@ -70,7 +87,7 @@ export const VIBES: Vibe[] = [
     id: 'slow',
     emoji: '🌿',
     title: 'Taking it slow',
-    blurb: 'Assistance, a slower pace, or simply no interest in rushing.',
+    blurb: 'Extra cushion and no rushing. Opens the accessibility questions below.',
     bufferLevel: 5,
     travelStyle: 'conservative',
   },
@@ -96,20 +113,17 @@ export function applyVibe(input: DetailedInput, id: VibeId): DetailedInput {
   };
 
   switch (id) {
+    /*
+     * sprint and lounge set PACE ONLY.
+     *
+     * sprint used to force bagType to carry-on and familiarity to "frequent",
+     * which threw away a checked bag and a "first time here" the traveller had
+     * explicitly entered. Wanting to move fast is not a claim about your
+     * luggage.
+     */
     case 'sprint':
-      return {
-        ...base,
-        tripDetails: {
-          ...base.tripDetails,
-          bagType: trip.bagType === 'checked' ? 'carry_on_only' : trip.bagType,
-          airportFamiliarity: 'frequent',
-        },
-      };
     case 'lounge':
-      return {
-        ...base,
-        tripDetails: { ...base.tripDetails, airportFamiliarity: trip.airportFamiliarity },
-      };
+      return base;
     case 'kids':
       return {
         ...base,

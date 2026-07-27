@@ -155,8 +155,16 @@ export function QuickPlanner({
       />
 
       <Section
-        title="What kind of trip is this?"
-        description="Pick the one that sounds like your morning."
+        /*
+          The heading now names the question the cards actually answer. "What
+          kind of trip is this?" invited the traveller to read them as a
+          description of their trip — bags, kids, familiarity — when all they
+          set is cushion. The old detailed-mode line went further and promised
+          "we'll set the details to match", which is the exact false promise
+          that made the cards overwrite fields below.
+        */
+        title="How much breathing room?"
+        description="Sets your cushion only. Everything else below stays exactly as you set it."
       >
         <VibePicker value={vibe} onChange={onVibe} preview={vibePreview} />
       </Section>
@@ -315,8 +323,8 @@ export function DetailedPlanner({
       />
 
       <Section
-        title="What kind of trip is this?"
-        description="Pick the one that sounds like your morning — we'll set the details to match."
+        title="How much breathing room?"
+        description="Sets your cushion only. Everything else below stays exactly as you set it."
       >
         <VibePicker value={vibe} onChange={onVibe} />
       </Section>
