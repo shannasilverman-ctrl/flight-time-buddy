@@ -142,7 +142,7 @@ export function FlightNumberInput({
           className={cn(
             'flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-xs',
             state.tone === 'warn'
-              ? 'bg-accent-soft text-accent-foreground'
+              ? 'bg-accent-soft text-accent-soft-foreground'
               : 'bg-muted text-muted-foreground',
           )}
         >

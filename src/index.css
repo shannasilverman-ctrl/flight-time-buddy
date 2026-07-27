@@ -40,8 +40,8 @@
     --warning: 38 92% 46%;
     --danger: 0 72% 51%;
 
-    --border: 220 18% 88%;
-    --input: 220 20% 96%;
+    --border: 38 18% 84%;
+    --input: 40 34% 97%;
     --ring: 10 70% 47%;
 
     --radius: 1rem;
@@ -51,37 +51,34 @@
   }
 
   .dark {
-    --background: 246 32% 7%;
-    --surface: 246 26% 11%;
-    --surface-raised: 246 24% 14%;
-    --foreground: 40 30% 95%;
-    --muted: 246 20% 18%;
-    --muted-foreground: 246 12% 66%;
+    /* Page sits low, cards sit clearly above it. At 8%/15% the two read as
+       one flat sheet of mud; the gap has to be wide enough to see in a bright
+       airport, not just in a dark room. */
+    --background: 249 32% 6%;
+    --surface: 247 20% 17%;
+    --surface-raised: 246 19% 22%;
+    --foreground: 40 32% 96%;
+    --muted: 246 17% 24%;
+    --muted-foreground: 246 14% 72%;
 
     --primary: 14 100% 70%;
     --primary-foreground: 246 40% 10%;
     --primary-soft: 12 40% 20%;
 
-    --accent: 36 100% 60%;
-    /**
-     * Light, not dark.
-     *
-     * This token was inherited from the light theme where it sits on a bright
-     * amber fill. In dark mode it is used as TEXT on --accent-soft and on
-     * --surface, where a near-black value gave a 1.05:1 contrast ratio — the
-     * "leave the day before" note and the "this time has already passed"
-     * alarm were literally invisible. Those are the two warnings most likely
-     * to prevent a missed flight.
-     */
-    --accent-foreground: 38 92% 88%;
-    --accent-soft: 33 45% 22%;
+    --accent: 14 100% 68%;
+    /* Still dark: it sits on the bright coral fill in dark mode too. Making
+       this light gave 1.55:1 on the "OURS" badge and the "Leave now" hero. */
+    --accent-foreground: 16 70% 12%;
+    --accent-soft: 14 40% 24%;
+    --accent-soft-foreground: 16 90% 86%;
 
     --success: 158 58% 48%;
     --warning: 38 92% 58%;
     --danger: 0 70% 62%;
 
-    --border: 226 22% 22%;
-    --input: 226 26% 17%;
+    /* A border you cannot see is not a border. */
+    --border: 246 14% 38%;
+    --input: 246 18% 23%;
     --ring: 14 100% 70%;
 
     --shadow-card: 0 1px 2px hsl(0 0% 0% / 0.30), 0 8px 24px -8px hsl(0 0% 0% / 0.50);
@@ -132,6 +129,13 @@
     box-shadow: var(--shadow-card);
   }
 
+  /* Shadows do almost nothing on a dark ground, so dark mode leans on the
+     border and the surface step instead. */
+  .dark .card,
+  .dark .card-lift {
+    box-shadow: 0 1px 0 hsl(0 0% 100% / 0.04) inset, 0 8px 24px -12px hsl(0 0% 0% / 0.6);
+  }
+
   .card-lift {
     @apply rounded-[var(--radius)] border border-border bg-surface;
     box-shadow: var(--shadow-lift);
@@ -156,19 +160,25 @@
   }
 
   .btn-primary {
-    @apply btn bg-primary text-primary-foreground hover:bg-primary/90;
+    @apply btn bg-primary text-primary-foreground hover:bg-primary/90
+           active:scale-[0.98];
   }
 
   .btn-accent {
     @apply btn bg-accent text-accent-foreground hover:bg-accent/90;
   }
 
+  /* Was surface-on-surface: a card-coloured button on a card is invisible as
+     a control, and an invisible control reads as a broken one. Now it sits a
+     step above whatever it is on, with a real border. */
   .btn-ghost {
-    @apply btn border border-border bg-surface text-foreground hover:bg-muted;
+    @apply btn border border-border bg-muted text-foreground hover:bg-surface-raised
+           active:scale-[0.98];
   }
 
   .btn-quiet {
-    @apply btn text-muted-foreground hover:bg-muted hover:text-foreground;
+    @apply btn text-muted-foreground hover:bg-muted hover:text-foreground
+           active:scale-[0.98];
   }
 
   /* Segmented control used for mode + choice inputs. */
@@ -203,9 +213,10 @@
   }
 
   .slider::-webkit-slider-runnable-track {
-    height: 0.5rem;
+    height: 0.625rem;
     border-radius: 9999px;
     background: hsl(var(--muted));
+    border: 1px solid hsl(var(--border));
   }
 
   .slider::-webkit-slider-thumb {
@@ -220,9 +231,10 @@
   }
 
   .slider::-moz-range-track {
-    height: 0.5rem;
+    height: 0.625rem;
     border-radius: 9999px;
     background: hsl(var(--muted));
+    border: 1px solid hsl(var(--border));
   }
 
   .slider::-moz-range-thumb {

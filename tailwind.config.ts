@@ -27,6 +27,7 @@ export default {
           DEFAULT: hsl('accent'),
           foreground: hsl('accent-foreground'),
           soft: hsl('accent-soft'),
+          'soft-foreground': hsl('accent-soft-foreground'),
         },
         success: hsl('success'),
         warning: hsl('warning'),

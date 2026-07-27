@@ -83,7 +83,7 @@ export function TimelineView({
     return (
       <div className="card space-y-3 p-6 text-center">
         <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft">
-          <AlertTriangle className="h-6 w-6 text-accent-foreground" />
+          <AlertTriangle className="h-6 w-6 text-accent-soft-foreground" />
         </span>
         <div>
           <p className="font-semibold text-foreground">That date and time didn&apos;t work</p>
@@ -188,7 +188,7 @@ export function TimelineView({
                 that under a header showing the FLIGHT's date is a 24-hour
                 miss, so it gets full weight here. */}
             {leavesOnEarlierDay ? (
-              <p className="mt-2 flex items-start gap-2 rounded-lg bg-accent-soft px-3 py-2 text-sm font-semibold text-accent-foreground">
+              <p className="mt-2 flex items-start gap-2 rounded-lg bg-accent-soft px-3 py-2 text-sm font-semibold text-accent-soft-foreground">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   That&apos;s{' '}

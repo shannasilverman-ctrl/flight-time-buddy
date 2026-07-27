@@ -314,7 +314,7 @@ export function Callout({
       className={cn(
         'rounded-xl px-3.5 py-3 text-sm',
         tone === 'warning'
-          ? 'bg-accent-soft text-accent-foreground'
+          ? 'bg-accent-soft text-accent-soft-foreground'
           : 'bg-primary-soft text-foreground',
       )}
     >
