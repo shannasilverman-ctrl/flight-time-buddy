@@ -38,6 +38,8 @@ export interface Preferences {
   originAirportIata: string;
   travelMinutes: number;
   bufferLevel: number;
+  /** Which traveller vibe is selected. Absent for prefs saved before vibes. */
+  vibe?: string;
   hasPreCheck: boolean;
   hasGlobalEntry: boolean;
   hasClearPass: boolean;

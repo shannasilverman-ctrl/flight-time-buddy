@@ -21,7 +21,7 @@ import {
 } from '@/lib/storage';
 import { Segmented } from '@/components/ui';
 import { QuickPlanner, DetailedPlanner, type Mode } from '@/components/Planner';
-import { applyVibe, getVibe, type VibeId } from '@/lib/vibes';
+import { applyVibe, getVibe, vibeForBufferLevel, type VibeId } from '@/lib/vibes';
 import { consumeShare, clearShareUrl } from '@/lib/shareTarget';
 import { TimelineView } from '@/components/TimelineView';
 import { SavedTrips } from '@/components/SavedTrips';
@@ -44,7 +44,21 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(prefs.theme);
   const [view, setView] = useState<View>('plan');
   const [mode, setMode] = useState<Mode>('quick');
-  const [vibe, setVibe] = useState<VibeId>('standard');
+  /**
+   * Seeded from storage, not hardcoded.
+   *
+   * bufferLevel was persisted while the vibe was not, so a traveller who chose
+   * "Lounge and unwind" came back to a plan still computed at that buffer
+   * while the card highlighted read "Just get me there on time". The UI was
+   * describing a choice the engine was not using.
+   *
+   * For prefs saved before vibes existed there is no stored vibe, so it is
+   * derived from the buffer — which preserves their existing leave-by time
+   * rather than silently resetting cautious travellers to standard.
+   */
+  const [vibe, setVibe] = useState<VibeId>(
+    () => (prefs.vibe as VibeId | undefined) ?? vibeForBufferLevel(prefs.bufferLevel),
+  );
 
   const [quick, setQuick] = useState<QuickInput>(() => ({
     ...makeDefaultQuickInput(),
@@ -400,6 +414,7 @@ export default function App() {
                 onVibe={(id) => {
                   setVibe(id);
                   setQuick((q) => ({ ...q, bufferLevel: getVibe(id).bufferLevel }));
+                  savePreferences({ vibe: id, bufferLevel: getVibe(id).bufferLevel });
                 }}
                 value={quick}
                 onChange={setQuick}
@@ -412,6 +427,7 @@ export default function App() {
                 onVibe={(id) => {
                   setVibe(id);
                   setDetailed((d) => applyVibe(d, id));
+                  savePreferences({ vibe: id, bufferLevel: getVibe(id).bufferLevel });
                 }}
                 value={detailed}
                 onChange={setDetailed}

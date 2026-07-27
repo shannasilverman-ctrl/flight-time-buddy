@@ -140,3 +140,18 @@ export function applyVibe(input: DetailedInput, id: VibeId): DetailedInput {
       return base;
   }
 }
+
+/**
+ * Best vibe for a stored buffer level.
+ *
+ * Only used to migrate travellers who saved a preference before vibes existed.
+ * Deriving the vibe from their buffer preserves the plan they already had —
+ * the alternative, defaulting everyone to "standard", would silently change
+ * the leave-by time of anyone who had chosen a cautious setting.
+ *
+ * The mapping is lossy (kids and slow share a level), which is fine: it only
+ * has to pick a card that produces the same number.
+ */
+export function vibeForBufferLevel(level: number): VibeId {
+  return (VIBES.find((v) => v.bufferLevel === level) ?? VIBES[1]).id;
+}
