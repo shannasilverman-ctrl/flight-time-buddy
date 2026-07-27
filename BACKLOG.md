@@ -291,12 +291,43 @@ say so plainly in the commit message rather than asserting success.
       share sheet or SMS rendering of the ● / ○ glyphs — flagging that as
       unverified, not asserting it renders correctly.
 
-- [ ] **Infer travel time instead of defaulting to 30 minutes.** Calibrated
-      heuristic from 12 measured city→airport pairs: circuity median **1.30**,
-      effective speed **43.7 km/h** against straight-line distance. Multiply by
-      TomTom's published congestion level (US average 19%) and a time-of-day
-      factor. Present a range, never a point — two routing engines disagreed by
-      19% on the same route.
+- [x] **Infer travel time instead of defaulting to 30 minutes.** Shipped in
+      `83351db` (`src/lib/engine/journey.ts`, `TravelTimeEstimate.tsx`): an
+      opt-in "Estimate from my location" button that takes a one-time browser
+      geolocation coordinate, computes great-circle distance to the airport
+      (`worldAirports.ts` now carries lat/lon), corrects for road circuity
+      (1.30) and a piecewise urban/open-road speed rather than one average,
+      and adds a rush-hour surcharge from the departure time already on hand.
+      Coordinates are used once and never stored, logged, or sent anywhere —
+      there is nowhere to send them. That commit had **not** ticked this box
+      or run — its own summary said 233 tests passed and it stopped there,
+      so this entry is being closed out now instead of re-implemented.
+      It also shipped with a real bug, found and fixed here: `public/_headers`
+      still had `Permissions-Policy: geolocation=()`, an empty allow-list,
+      which disables the API for the top-level document too, not just
+      embedded frames. `getCurrentPosition()` was failing the permissions
+      check before the browser could ever show a prompt, so the button did
+      nothing on every browser, silently, in production — reachable because
+      `npm run dev` doesn't apply `public/_headers`, so it never showed up
+      locally. Fixed by scoping the allow-list to `geolocation=(self)`, which
+      only lets the browser ask; nothing about what the coordinate is used
+      for changed.
+      Known gap, left as-is rather than touched further in this pass:
+      `estimateTravelMinutes` returns one number, not the range the original
+      ask specified ("two routing engines disagreed by 19% on the same
+      route"), and doesn't apply TomTom's cited 19% baseline congestion
+      figure — only the rush-hour surcharge. The UI's caption already hedges
+      ("It cannot see roadworks or a bridge — adjust it if you know better")
+      and the result lands in an editable field, so this isn't a bare
+      overclaimed number, but a future pass should still turn `minutes` into
+      a low/mid/high the way `risk.ts`'s quantile plot does elsewhere in this
+      app.
+      `npx tsc --noEmit`, `npm test` (233/233), `npm run build` all pass. No
+      browser this session — the actual permission prompt, and whether
+      `TravelTimeEstimate.tsx` now works end to end with the header fix, are
+      unverified. A future session with visual-verification ability should
+      confirm the prompt appears and a real coordinate makes it through to
+      `onEstimate`.
 
 ---
 

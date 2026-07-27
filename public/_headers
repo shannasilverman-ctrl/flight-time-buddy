@@ -4,7 +4,15 @@
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: geolocation=(), microphone=(), camera=(), interest-cohort=()
+  # geolocation=(self): the on-device travel-time estimate (journey.ts,
+  # TravelTimeEstimate.tsx) asks the browser for a coordinate to compute one
+  # distance, then discards it. An empty allow-list disables the API for the
+  # top-level document too, not just embedded frames, so shipping that feature
+  # without this line meant getCurrentPosition() failed the Permissions-Policy
+  # check before the browser ever showed a permission prompt — the button
+  # silently did nothing, on every browser, every time. Still opt-in, still
+  # nothing sent anywhere: this only lets the browser ask.
+  Permissions-Policy: geolocation=(self), microphone=(), camera=(), interest-cohort=()
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   # Enforces the privacy claim rather than merely asserting it: the only
   # permitted outbound host is the flight-route lookup.
