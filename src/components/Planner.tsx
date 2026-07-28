@@ -21,8 +21,6 @@ import {
   type MobilityPace,
 } from '@/lib/engine';
 
-export type Mode = 'quick' | 'detailed';
-
 // ---------------------------------------------------------------------------
 // Shared: when + where
 // ---------------------------------------------------------------------------
@@ -105,7 +103,12 @@ function WhenWhere({
 }
 
 // ---------------------------------------------------------------------------
-// Detailed mode
+// The planner
+//
+// Named "DetailedPlanner" for continuity with its saved-trip contract and its
+// tests; there is no longer a second mode to be detailed in contrast to. The
+// Mode type died with the toggle — storage's TripMode is a different thing and
+// stays, because saved trips record which engine produced them.
 // ---------------------------------------------------------------------------
 
 export function DetailedPlanner({
