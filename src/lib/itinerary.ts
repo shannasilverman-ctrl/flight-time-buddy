@@ -34,13 +34,45 @@ function pad(n: number) {
 }
 
 /** Flight numbers: "AA 100", "DL2231", "UA·1", "Flight BA 178". */
+/**
+ * Ambiguous two-letter tokens — used ONLY on the weak fallback path.
+ *
+ * A word list alone is the wrong tool: AT is Royal Air Maroc, AS is Alaska, AM
+ * is Aeromexico, TO is Transavia, BY, WE and NO are all real carriers. Blanket-
+ * excluding them would have broken genuine confirmations — the first cut of
+ * this fix did exactly that and the round-trip test caught it.
+ *
+ * So context decides first (a code next to the word "flight"), and this list
+ * only guards the last-resort scan, where an English word is far likelier to
+ * be prose than a carrier.
+ */
+const AMBIGUOUS_CODES = new Set([
+  'AT', 'ON', 'IN', 'TO', 'BY', 'OF', 'IS', 'IT', 'AS', 'AM', 'PM', 'OR',
+  'NO', 'SO', 'UP', 'WE', 'BE', 'DO', 'GO', 'IF', 'ME', 'MY', 'AN',
+]);
+
+const CODE = String.raw`([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})`;
+
 function findFlightNumber(text: string): string | undefined {
-  const m = text.match(/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})\b/);
-  if (!m) return undefined;
-  // Guard against matching a date fragment or a seat like "12A".
-  if (!/[A-Z]/.test(m[1])) return undefined;
-  return `${m[1]}${m[2]}`;
+  /*
+   * Strong signal first: a code sitting next to the word "flight". This is how
+   * every real confirmation writes it, and it is what "departs at 9:15" and
+   * "on 2026-08-14" lack — those produced "AT9" and "ON2026", shown to the
+   * traveller as though read off the ticket.
+   */
+  const ctx = text.match(new RegExp(String.raw`\b(?:FLIGHT|FLT)\s*(?:NO\.?|#|:)?\s*` + CODE));
+  if (ctx && /[A-Z]/.test(ctx[1])) return `${ctx[1]}${ctx[2]}`;
+
+  // Weak fallback: scan all candidates, skipping tokens that are ordinary
+  // English when nothing marks them as a flight.
+  for (const m of text.matchAll(new RegExp(String.raw`\b` + CODE + String.raw`\b`, 'g'))) {
+    if (!/[A-Z]/.test(m[1])) continue;
+    if (AMBIGUOUS_CODES.has(m[1])) continue;
+    return `${m[1]}${m[2]}`;
+  }
+  return undefined;
 }
+
 
 /**
  * A three-letter code in an airport-ish context.
@@ -66,7 +98,32 @@ function findOrigin(text: string): string | undefined {
 }
 
 /** Dates: "14 Aug 2026", "Aug 14, 2026", "2026-08-14", "08/14/2026". */
+/**
+ * Prefer the DEPARTURE date over any other date in the document.
+ *
+ * findDate used to take the first match anywhere, and real confirmations lead
+ * with "Booked on 12 January 2026" — so a traveller pasting a genuine email got
+ * a confident plan for the booking date, months before the flight, with no
+ * error shown. Same failure shape as the flight number reading "at 9:15": the
+ * first thing that matches is often prose, not the ticket.
+ *
+ * So the text after a departure cue is searched first, and the whole document
+ * is only the fallback. "Booked/purchased/issued" lines are cut from that
+ * fallback for the same reason.
+ */
+const DEPARTURE_CUE = /\b(?:depart(?:s|ing|ure)?|outbound|takeoff|leaves|flight\s+\w*\d)/i;
+const BOOKING_LINE = /^.*\b(?:booked|purchased|issued|reserved|confirmed on)\b.*$/gim;
+
 function findDate(text: string): string | undefined {
+  const cue = text.search(DEPARTURE_CUE);
+  if (cue >= 0) {
+    const after = findDateIn(text.slice(cue));
+    if (after) return after;
+  }
+  return findDateIn(text.replace(BOOKING_LINE, ''));
+}
+
+function findDateIn(text: string): string | undefined {
   const iso = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
   if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
 
@@ -98,7 +155,9 @@ function findDate(text: string): string | undefined {
 function findTime(text: string): string | undefined {
   const near =
     text.match(/(?:depart(?:s|ing|ure)?|takeoff|leaves)\b[^\d]{0,30}(\d{1,2})[:.](\d{2})\s*([ap]\.?m\.?)?/i) ??
-    text.match(/\b(\d{1,2})[:.](\d{2})\s*([ap]\.?m\.?)\b/i) ??
+    // Booking lines carry times too ("Booked ... at 9:15 AM"), and this
+    // fallback used to take them.
+    text.replace(BOOKING_LINE, '').match(/\b(\d{1,2})[:.](\d{2})\s*([ap]\.?m\.?)\b/i) ??
     text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
   if (!near) return undefined;
 
