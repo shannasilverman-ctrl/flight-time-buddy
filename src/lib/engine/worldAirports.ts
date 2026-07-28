@@ -31,6 +31,8 @@ interface WorldAirportRow {
   t: 'L' | 'M'; // large | medium
   la: number;
   lo: number;
+  /** IANA zone. Absent for the ~3% the source has none for — never guessed. */
+  z?: string;
 }
 
 /**
@@ -139,6 +141,7 @@ function toProfile(row: WorldAirportRow): AirportProfile {
     name: row.n,
     city: row.c || row.n,
     country: row.y,
+    timeZone: row.z,
     ...CLASS_DEFAULTS[row.t],
     busy: row.t === 'L',
     notes: undefined,

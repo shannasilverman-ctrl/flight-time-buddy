@@ -73,6 +73,26 @@ import {
   BUFFER_LEVELS,
 } from './estimate';
 import { getAirportProfile, DEFAULT_AIRPORT_BUFFERS, AIRPORT_PROFILES } from './airports';
+
+/**
+ * Read a clock time AS IT READS AT THE AIRPORT.
+ *
+ * These assertions describe airline deadlines — "bags close at 1:30 PM" is a
+ * fact about the airport's clock, not the test machine's. They used to be read
+ * device-locally, which was invisible while the engine was also device-local
+ * and became wrong the moment it stopped being.
+ */
+const atAirport = (d: Date, iata: string) =>
+  new Intl.DateTimeFormat('en-US', {
+    timeZone: getAirportProfile(iata)?.timeZone,
+    hour: 'numeric', minute: '2-digit',
+  }).format(d);
+
+/** Calendar day at the airport, for previous-day roll-back assertions. */
+const dayAtAirport = (d: Date, iata: string) =>
+  Number(new Intl.DateTimeFormat('en-US', {
+    timeZone: getAirportProfile(iata)?.timeZone, day: 'numeric',
+  }).format(d));
 import { AIRLINES, resolveAirline, cutoffsFor, DEFAULT_AIRLINE, airlineCodeFromFlightNumber } from './airlines';
 import { DEFAULT_ACCESSIBILITY } from './defaults';
 import type {
@@ -105,7 +125,20 @@ function referenceDetailed(state: DetailedInput) {
   const mm = MOBILITY_PACE_MULTIPLIERS[tripDetails.accessibilityNeeds.mobilityPace] ?? 1;
   const mul = (n: number) => Math.round(n * sm * mm);
 
-  const departsAt = parseDepartureDateTime(flightInfo.departureDate, flightInfo.departureTime);
+  /*
+   * Deliberate: the departure time is a wall clock AT THE AIRPORT.
+   *
+   * The engine used to build it device-locally, so LAX, JFK, LHR and NRT all
+   * resolved to the identical instant and a 9am JFK flight planned from
+   * Seattle was three hours wrong. The oracle mirrors the airport zone, and
+   * falls back to device-local only when the zone is genuinely unknown — the
+   * same rule, so parity still means something.
+   */
+  const departsAt = parseDepartureDateTime(
+    flightInfo.departureDate,
+    flightInfo.departureTime,
+    p?.timeZone,
+  );
   const isIntl = tripDetails.isInternational;
   const { bagDropCutoffMin, boardingStartMin } = cutoffsFor(airline, isIntl);
   void boardingStartMin;
@@ -144,7 +177,7 @@ function referenceDetailed(state: DetailedInput) {
   // 1.05x. Off-peak is NOT discounted — the published averages already include
   // quiet hours. https://flightqueue.com/blog/is-tsa-precheck-worth-it
   const expedited = travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry;
-  let sec = Math.round(baseSecurity * peakSecurityMultiplier(departsAt, expedited));
+  let sec = Math.round(baseSecurity * peakSecurityMultiplier(departsAt, expedited, p?.timeZone));
   // Deliberate: PreCheck/Global Entry/CLEAR are US programmes. Applied
   // everywhere, they sent a Heathrow traveller who ticked them up to 30 min
   // late for lanes that do not exist. Unknown country counts as not eligible —
@@ -306,7 +339,8 @@ describe('airline hard deadlines', () => {
       tripDetails: { bagType: 'checked', numberOfBags: 1 } as never,
     }));
     expect(r.binding).toBe('boarding');
-    expect(fmt(r.bagDropDeadline!)).toBe('1:30 PM');
+    // 1:30 PM AT DENVER — the airline's cutoff is on the airport's clock.
+    expect(atAirport(r.bagDropDeadline!, 'DEN')).toBe('1:30 PM');
     // The bag deadline is still surfaced even when it isn't the binding one.
     expect(r.leaveBy.getTime()).toBeLessThan(r.bagDropDeadline!.getTime());
   });
@@ -621,8 +655,9 @@ describe('estimateQuick', () => {
     const r = estimateQuick({
       departureDate: '2026-08-14', departureTime: '00:30', bufferLevel: 3, originAirportIata: 'ATL',
     });
-    expect(r.leaveBy.getDate()).toBe(13);
-    expect(r.departsAt.getDate()).toBe(14);
+    // The roll-back is a fact about ATLANTA's calendar, not the test machine's.
+    expect(dayAtAirport(r.leaveBy, 'ATL')).toBe(13);
+    expect(dayAtAirport(r.departsAt, 'ATL')).toBe(14);
   });
 
   it('binds to bag drop when the cutoff genuinely governs', () => {

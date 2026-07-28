@@ -37,6 +37,7 @@
 import { subMinutes } from 'date-fns';
 import { getAirportProfile, DEFAULT_AIRPORT_BUFFERS } from './airports';
 import { getWorldAirport } from './worldAirports';
+import { zonedWallClockToInstant, isValidZone } from './zones';
 import { transportProfile } from './transport';
 import { peakSecurityMultiplier, peakNote } from './peak';
 import {
@@ -112,7 +113,11 @@ const SECURITY_FLOOR_MIN = 10;
  * reference, which silently inherited "now" for unspecified fields and made
  * results depend on when they ran.
  */
-export function parseDepartureDateTime(date: string, time: string): Date {
+export function parseDepartureDateTime(
+  date: string,
+  time: string,
+  timeZone?: string,
+): Date {
   const [y, m, d] = date.split('-').map(Number);
   const [hh, mm] = time.split(':').map(Number);
 
@@ -136,17 +141,34 @@ export function parseDepartureDateTime(date: string, time: string): Date {
   if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return new Date(NaN);
   if (y < 1970 || y > 9999) return new Date(NaN);
 
-  const out = new Date(y, m - 1, d, hh, mm, 0, 0);
-
-  // Catches 31 February and similar: the roll-over changes the month.
+  /*
+   * Validate against a DEVICE-local construction first.
+   *
+   * The round-trip check below catches 31 February and similar roll-overs, and
+   * it has to run on a plain local Date — a zoned instant legitimately reads
+   * back as a different wall clock, so checking the zoned value would reject
+   * every valid time outside the device's zone.
+   */
+  const local = new Date(y, m - 1, d, hh, mm, 0, 0);
   if (
-    out.getFullYear() !== y || out.getMonth() !== m - 1 || out.getDate() !== d ||
-    out.getHours() !== hh || out.getMinutes() !== mm
+    local.getFullYear() !== y || local.getMonth() !== m - 1 || local.getDate() !== d ||
+    local.getHours() !== hh || local.getMinutes() !== mm
   ) {
     return new Date(NaN);
   }
 
-  return out;
+  /*
+   * The departure time is a wall clock AT THE AIRPORT, not on the traveller's
+   * phone. Interpreting it device-locally meant a 9am JFK flight planned from
+   * Seattle was three hours out — the countdown, the calendar reminder and
+   * every step in the timeline. Falls back to device-local only when the zone
+   * is genuinely unknown, and the UI says so when that happens.
+   */
+  if (isValidZone(timeZone)) {
+    return zonedWallClockToInstant(y, m, d, hh, mm, timeZone);
+  }
+
+  return local;
 }
 
 function resolveBuffers(iata?: string | null) {
@@ -229,13 +251,22 @@ function layBackwards(anchor: Date, legs: Leg[]): TimelineStep[] {
 
 export function estimateQuick(input: QuickInput): TimelineResult {
   const airline = resolveAirline(input.airlineCode);
-  const departsAt = parseDepartureDateTime(input.departureDate, input.departureTime);
-  if (Number.isNaN(departsAt.getTime())) return emptyResult(departsAt, airline);
-
-  const multiplier = BUFFER_LEVELS[input.bufferLevel].multiplier;
+  /*
+   * Airport first, THEN the departure time — the time is a wall clock at the
+   * airport, so it cannot be interpreted before we know which clock it is on.
+   * The old order made every departure device-local.
+   */
   const { profile, security: baseSecurity, walk: baseWalk } = resolveBuffers(
     input.originAirportIata,
   );
+  const departsAt = parseDepartureDateTime(
+    input.departureDate,
+    input.departureTime,
+    profile?.timeZone,
+  );
+  if (Number.isNaN(departsAt.getTime())) return emptyResult(departsAt, airline);
+
+  const multiplier = BUFFER_LEVELS[input.bufferLevel].multiplier;
   const isIntl = input.isInternational ?? false;
   const { bagDropCutoffMin, gateCloseMin, boardingStartMin } = cutoffsFor(airline, isIntl);
 
@@ -256,7 +287,7 @@ export function estimateQuick(input: QuickInput): TimelineResult {
    * Quick mode has no PreCheck question, so it cannot claim the expedited
    * discount: the standard 1.15x is the honest assumption.
    */
-  const security = Math.round(baseSecurity * multiplier * peakSecurityMultiplier(departsAt, false));
+  const security = Math.round(baseSecurity * multiplier * peakSecurityMultiplier(departsAt, false, profile?.timeZone));
   const gateWalk = Math.round(baseWalk * multiplier);
   const bagDrop = input.hasCheckedBags ? Math.round(15 * multiplier) : 0;
 
@@ -317,6 +348,7 @@ export function estimateQuick(input: QuickInput): TimelineResult {
     departsAt,
     totalMinutes: Math.round((departsAt.getTime() - anchor.getTime()) / 60000),
     airport: profile,
+    timeZone: profile?.timeZone,
     airline,
     binding,
     bagDropDeadline,
@@ -339,14 +371,16 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
     airlineCodeFromFlightNumber(flightInfo.flightNumber) ?? flightInfo.airline,
   );
 
+  const { profile, security: baseSecurity, walk: walkToGate, intlExtra } =
+    resolveBuffers(flightInfo.originAirportIata);
+
+  // Airport first: the departure is a wall clock AT THE AIRPORT.
   const departsAt = parseDepartureDateTime(
     flightInfo.departureDate,
     flightInfo.departureTime,
+    profile?.timeZone,
   );
   if (Number.isNaN(departsAt.getTime())) return emptyResult(departsAt, airline);
-
-  const { profile, security: baseSecurity, walk: walkToGate, intlExtra } =
-    resolveBuffers(flightInfo.originAirportIata);
 
   const styleMultiplier = TRAVEL_STYLE_MULTIPLIERS[tripDetails.travelStyle] ?? 1.0;
   const mobilityMultiplier =
@@ -434,7 +468,7 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
    * PreCheck membership or your stroller worth more or less.
    */
   const expedited = travelPreferences.hasPreCheck || travelPreferences.hasGlobalEntry;
-  const peakMultiplier = peakSecurityMultiplier(departsAt, expedited);
+  const peakMultiplier = peakSecurityMultiplier(departsAt, expedited, profile?.timeZone);
 
   let securityTime = Math.round(baseSecurity * peakMultiplier);
   /*
@@ -515,7 +549,7 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
     ? 'PreCheck lane'
     : tripDetails.travelingWithKids ? 'Family lane available' : 'Standard security line';
   if (tripDetails.accessibilityNeeds.serviceAnimal) securityDescription += ' • Service animal screening';
-  const rushNote = peakNote(departsAt, expedited);
+  const rushNote = peakNote(departsAt, expedited, profile?.timeZone);
   if (rushNote) securityDescription += ' • Peak hours';
 
   // --- the ordered journey -------------------------------------------------
@@ -582,6 +616,7 @@ export function estimateDetailed(input: DetailedInput, now?: Date): TimelineResu
     departsAt,
     totalMinutes: Math.round((departsAt.getTime() - leaveBy.getTime()) / 60000),
     airport: profile,
+    timeZone: profile?.timeZone,
     airline,
     binding,
     bagDropDeadline,

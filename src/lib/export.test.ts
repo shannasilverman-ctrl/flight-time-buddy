@@ -35,12 +35,26 @@ describe('buildIcs', () => {
   it('starts the event at leave-by and ends at departure', () => {
     const result = sample();
     const ics = buildIcs(result, { now: NOW });
-    // SEA, buffer 3, 2:30 PM departure. Boarding anchors at T-35 (the
-    // conservative default cutoff), so leave-by lands at 12:25 local.
-    // Floating local time, deliberately no Z.
-    expect(ics).toContain('DTSTART:20260814T122500');
-    expect(ics).toContain('DTEND:20260814T143000');
-    expect(ics).not.toContain('DTSTART:20260814T122500Z');
+    /*
+     * ABSOLUTE instants now, not floating local time.
+     *
+     * Floating means "this wall clock, wherever the calendar is", which was
+     * fine while every time in the app was device-local — the two always
+     * agreed. Once departures became airport-local they stopped agreeing: a
+     * JFK flight planned from Los Angeles produced a leave-by instant that a
+     * floating stamp rendered as 3:50 AM Pacific, firing the reminder three
+     * hours early. A UTC instant renders correctly in whatever zone the phone
+     * is in when it fires.
+     *
+     * SEA, buffer 3, 2:30 PM departure at the airport's clock; leave-by 12:25
+     * SEA-local. Asserted as the instant, derived rather than hardcoded so the
+     * test states the RULE and not a timezone-dependent literal.
+     */
+    const stamp = (d: Date) =>
+      d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    expect(ics).toContain(`DTSTART:${stamp(displayLeaveBy(result).at)}`);
+    expect(ics).toContain(`DTEND:${stamp(result.departsAt)}`);
+    expect(ics).toMatch(/DTSTART:\d{8}T\d{6}Z/);
   });
 
   it('includes a 15-minute heads-up alarm', () => {

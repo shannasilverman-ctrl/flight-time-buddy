@@ -13,13 +13,6 @@ function pad(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-/** Local-time stamp (no Z suffix) paired with a floating-time VEVENT. */
-function localStamp(d: Date): string {
-  return (
-    `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}` +
-    `T${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`
-  );
-}
 
 function utcStamp(d: Date): string {
   return (
@@ -117,8 +110,8 @@ export function buildIcs(result: TimelineResult, options: IcsOptions = {}): stri
     `UID:${baseUid}-leave@flighttimebuddy`,
     'SEQUENCE:0',
     `DTSTAMP:${utcStamp(now)}`,
-    `DTSTART:${localStamp(displayLeaveBy(result).at)}`,
-    `DTEND:${localStamp(result.departsAt)}`,
+    `DTSTART:${utcStamp(displayLeaveBy(result).at)}`,
+    `DTEND:${utcStamp(result.departsAt)}`,
     `SUMMARY:${esc(title)}`,
     `DESCRIPTION:${esc(description)}`,
     result.airport ? `LOCATION:${esc(result.airport.name)}` : null,
@@ -134,8 +127,8 @@ export function buildIcs(result: TimelineResult, options: IcsOptions = {}): stri
     `UID:${baseUid}-departure@flighttimebuddy`,
     'SEQUENCE:0',
     `DTSTAMP:${utcStamp(now)}`,
-    `DTSTART:${localStamp(result.departsAt)}`,
-    `DTEND:${localStamp(new Date(result.departsAt.getTime() + 60 * 60000))}`,
+    `DTSTART:${utcStamp(result.departsAt)}`,
+    `DTEND:${utcStamp(new Date(result.departsAt.getTime() + 60 * 60000))}`,
     `SUMMARY:${esc(flightNumber ? `${flightNumber} departs` : 'Flight departs')}`,
     `DESCRIPTION:${esc(
       `Gate closes at ${formatClock(result.gateCloseAt)}.` +
@@ -152,10 +145,18 @@ export function buildIcs(result: TimelineResult, options: IcsOptions = {}): stri
   return lines.filter((l): l is string => l !== null).map(fold).join('\r\n');
 }
 
-export function formatClock(d: Date): string {
+/**
+ * A clock time, optionally read in a specific zone.
+ *
+ * Every displayed time in this app is a moment AT THE AIRPORT — when to leave,
+ * when bags close, when the gate shuts. Rendering them on the device's clock
+ * was correct only while the traveller was already in the airport's zone, and
+ * silently wrong the moment they planned ahead from somewhere else.
+ */
+export function formatClock(d: Date, timeZone?: string): string {
   return d
-    .toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-    .replace(/ /g, ' ');
+    .toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone })
+    .replace(/\u202f/g, ' ');
 }
 
 export function downloadIcs(result: TimelineResult, options: IcsOptions = {}): void {

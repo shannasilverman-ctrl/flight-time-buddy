@@ -33,6 +33,8 @@
  * under-estimate costs the flight.
  */
 
+import { isValidZone } from './zones';
+
 /** Peak windows, in local clock hours, as half-open intervals. */
 const PEAK_WINDOWS: Array<[number, number]> = [
   [5, 7],
@@ -60,9 +62,26 @@ export function isPeakHour(hour: number): boolean {
  * The clock hour at which this traveller probably reaches security.
  * Returns null when the departure time is not usable.
  */
-export function securityHourFor(departsAt: Date): number | null {
+export function securityHourFor(departsAt: Date, timeZone?: string): number | null {
   if (Number.isNaN(departsAt.getTime())) return null;
-  return new Date(departsAt.getTime() - SECURITY_LEAD_MIN * 60000).getHours();
+  const at = new Date(departsAt.getTime() - SECURITY_LEAD_MIN * 60000);
+  /*
+   * The rush hour is the AIRPORT's, not the traveller's.
+   *
+   * getHours() reads the device clock, so planning a Seattle flight from New
+   * York saw hour 16 instead of 13 and applied the evening-rush multiplier to
+   * a queue that was not in a rush — leaving five minutes early for no reason.
+   * Caught by a regression gate whose browser happened to sit in a different
+   * zone, after the main timezone work was already "done".
+   */
+  if (isValidZone(timeZone)) {
+    const h = new Intl.DateTimeFormat('en-US', {
+      timeZone, hour: 'numeric', hour12: false,
+    }).format(at);
+    const n = Number(h);
+    return Number.isFinite(n) ? n % 24 : null;
+  }
+  return at.getHours();
 }
 
 /**
@@ -72,15 +91,23 @@ export function securityHourFor(departsAt: Date): number | null {
  * under load. CLEAR is not counted here: it shortens the document-check queue
  * rather than the screening queue, so it does not change how a rush propagates.
  */
-export function peakSecurityMultiplier(departsAt: Date, expedited: boolean): number {
-  const hour = securityHourFor(departsAt);
+export function peakSecurityMultiplier(
+  departsAt: Date,
+  expedited: boolean,
+  timeZone?: string,
+): number {
+  const hour = securityHourFor(departsAt, timeZone);
   if (hour === null || !isPeakHour(hour)) return 1;
   return expedited ? 1.05 : 1.15;
 }
 
 /** Plain-language reason, shown so the number is never unexplained. */
-export function peakNote(departsAt: Date, expedited: boolean): string | null {
-  const hour = securityHourFor(departsAt);
+export function peakNote(
+  departsAt: Date,
+  expedited: boolean,
+  timeZone?: string,
+): string | null {
+  const hour = securityHourFor(departsAt, timeZone);
   if (hour === null || !isPeakHour(hour)) return null;
   return expedited
     ? 'You hit security during the rush, though a PreCheck lane rides it out better.'

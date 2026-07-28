@@ -16,6 +16,7 @@ import {
 import { useCountdown, useWakeLock } from './Countdown';
 import { formatCountdownParts, HERO_WIDTH_GHOSTS } from '@/lib/countdown';
 import { formatClock, downloadIcs } from '@/lib/ics';
+import { deviceZone, zonesAgree, zoneAbbreviation } from '@/lib/engine/zones';
 import { shareTimeline, buildShareText, copyText } from '@/lib/share';
 import { urgencyFor, urgencyCopy } from '@/lib/engine/urgency';
 import { cn } from '@/lib/cn';
@@ -100,6 +101,32 @@ export function TimelineView({
     () => quantileMakeCount(risk.recommended.risk),
     [risk],
   );
+  /**
+   * Every time on this screen is a moment AT THE AIRPORT.
+   *
+   * Bound once here rather than passed to each of the call sites below, so a
+   * future addition cannot quietly render one time on the device's clock and
+   * the rest on the airport's — which is exactly the kind of drift that made
+   * this whole class of bug invisible.
+   */
+  const fmtClock = (d: Date) => formatClock(d, plan.timeZone);
+
+  /**
+   * Say which clock these times are on, but only when it differs from theirs.
+   *
+   * "Leave by 6:00 AM" is useless-to-dangerous if the reader assumes their own
+   * clock and the flight is three zones away. Compared by rendered OFFSET
+   * rather than zone name, so a Los Angeles traveller planning a Vancouver
+   * flight is not nagged about a difference that does not exist on the clock.
+   */
+  const zoneNote = useMemo(() => {
+    if (!plan.timeZone) return null;
+    const here = deviceZone();
+    if (zonesAgree(here, plan.timeZone)) return null;
+    const abbr = zoneAbbreviation(plan.timeZone, plan.departsAt);
+    return `All times ${abbr ? `in ${abbr}, ` : ''}local to ${result.airport?.city ?? plan.timeZone}.`;
+  }, [plan.timeZone, plan.departsAt, result.airport]);
+
   const shown = useMemo(() => displayLeaveBy(plan), [plan]);
   /**
    * The alternatives must be rounded on the same rule as the hero, or the
@@ -337,12 +364,15 @@ export function TimelineView({
               </p>
             )}
 
+            {zoneNote ? (
+              <p className="mt-1 text-sm font-medium text-primary">{zoneNote}</p>
+            ) : null}
             <p className="mt-1 text-lg font-medium text-muted-foreground">
               {closed
                 ? closed.detail
                 : countdown.phase === 'now' || countdown.phase === 'late'
-                  ? `You planned to leave at ${formatClock(shown.at)}`
-                  : `that's ${formatClock(shown.at)}`}
+                  ? `You planned to leave at ${fmtClock(shown.at)}`
+                  : `that's ${fmtClock(shown.at)}`}
             </p>
             {/* A 12:30 AM flight means leaving the previous evening. Burying
                 that under a header showing the FLIGHT's date is a 24-hour
@@ -408,7 +438,7 @@ export function TimelineView({
             <span className="text-muted-foreground">
               Departure{' '}
               <span className="tnum font-semibold text-foreground">
-                {formatClock(result.departsAt)}
+                {fmtClock(result.departsAt)}
               </span>
             </span>
             <span className="text-muted-foreground">
@@ -463,7 +493,7 @@ export function TimelineView({
                         isRec ? 'text-primary' : 'text-foreground',
                       )}
                     >
-                      {formatClock(roundOption(o.leaveBy))}
+                      {fmtClock(roundOption(o.leaveBy))}
                     </span>
                     {/* Label above, odds beneath — a single row could not hold
                         both without truncating one of them. */}
@@ -514,7 +544,7 @@ export function TimelineView({
               <p className="text-xs leading-snug text-muted-foreground">
                 Leave at{' '}
                 <span className="tnum font-semibold text-foreground">
-                  {formatClock(roundOption(risk.recommended.leaveBy))}
+                  {fmtClock(roundOption(risk.recommended.leaveBy))}
                 </span>{' '}
                 and you make it in{' '}
                 <span className="font-semibold text-foreground">
@@ -566,7 +596,7 @@ export function TimelineView({
                   <Luggage className="h-3.5 w-3.5" /> Bags accepted until
                 </span>
                 <span className="tnum font-semibold text-foreground">
-                  {formatClock(result.bagDropDeadline)}
+                  {fmtClock(result.bagDropDeadline)}
                 </span>
               </div>
             ) : null}
@@ -582,7 +612,7 @@ export function TimelineView({
                 <Plane className="h-3.5 w-3.5" /> Boarding begins
               </span>
               <span className="tnum font-semibold text-foreground">
-                {formatClock(result.boardingAt)}
+                {fmtClock(result.boardingAt)}
               </span>
             </div>
             <div className="flex items-baseline justify-between gap-3 text-sm">
@@ -595,7 +625,7 @@ export function TimelineView({
                   knownAirline ? 'text-danger' : 'text-foreground',
                 )}
               >
-                {formatClock(result.gateCloseAt)}
+                {fmtClock(result.gateCloseAt)}
               </span>
             </div>
             <p className="border-t border-border pt-2 text-xs text-muted-foreground">
@@ -734,7 +764,7 @@ export function TimelineView({
                     >
                       {/* The first step IS the leave-by, so it must read the
                           displayed time, not the unrounded one. */}
-                      {formatClock(isFirst ? shown.at : step.at)}
+                      {fmtClock(isFirst ? shown.at : step.at)}
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-muted-foreground">{step.description}</p>
@@ -764,7 +794,7 @@ export function TimelineView({
                 <div className="flex items-baseline justify-between gap-3">
                   <h3 className="text-sm font-semibold text-foreground">Wait at the gate</h3>
                   <span className="tnum shrink-0 text-base font-bold text-foreground">
-                    {formatClock(atGate)}
+                    {fmtClock(atGate)}
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -788,11 +818,11 @@ export function TimelineView({
               <div className="flex items-baseline justify-between gap-3">
                 <h3 className="text-sm font-semibold text-foreground">Boarding begins</h3>
                 <span className="tnum shrink-0 text-base font-bold text-foreground">
-                  {formatClock(result.boardingAt)}
+                  {fmtClock(result.boardingAt)}
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Gate closes {formatClock(result.gateCloseAt)}
+                Gate closes {fmtClock(result.gateCloseAt)}
               </p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 allow {formatDuration(boardingMinutes)}
@@ -809,7 +839,7 @@ export function TimelineView({
               <div className="flex items-baseline justify-between gap-3">
                 <h3 className="text-sm font-semibold text-foreground">Departure</h3>
                 <span className="tnum shrink-0 text-base font-bold text-foreground">
-                  {formatClock(result.departsAt)}
+                  {fmtClock(result.departsAt)}
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-muted-foreground">
@@ -855,7 +885,7 @@ export function TimelineView({
               <div className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="font-semibold text-foreground">Departure</span>
                 <span className="tnum font-bold text-foreground">
-                  {formatClock(receipt.departsAt)}
+                  {fmtClock(receipt.departsAt)}
                 </span>
               </div>
 
@@ -866,7 +896,7 @@ export function TimelineView({
                       − {row.label} ({formatDuration(row.minutes)})
                     </span>
                     <span className="tnum font-semibold text-foreground">
-                      {formatClock(row.at)}
+                      {fmtClock(row.at)}
                     </span>
                   </div>
                   <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
@@ -882,7 +912,7 @@ export function TimelineView({
               <div className="flex items-baseline justify-between gap-3 border-t border-border pt-2 text-sm">
                 <span className="font-semibold text-primary">Leave by</span>
                 <span className="tnum font-bold text-primary">
-                  {formatClock(receipt.leaveBy)}
+                  {fmtClock(receipt.leaveBy)}
                 </span>
               </div>
 

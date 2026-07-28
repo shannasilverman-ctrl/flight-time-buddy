@@ -160,6 +160,14 @@ export interface TimelineResult {
   departsAt: Date;
   /** Total door-to-departure minutes. */
   totalMinutes: number;
+  /**
+   * The zone every displayed time is on.
+   *
+   * Undefined when the airport's zone is unknown, in which case times fall
+   * back to the device's clock and the UI must say so rather than implying
+   * airport-local precision it does not have.
+   */
+  timeZone?: string;
   /** Resolved airport profile, if one matched. */
   airport: import('./airports').AirportProfile | null;
   /** Resolved airline profile driving the cutoffs. */
