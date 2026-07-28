@@ -84,17 +84,42 @@ function findFlightNumber(text: string): string | undefined {
  *
  * The caller upper-cases the text, so patterns here must be upper-case too.
  */
-function findOrigin(text: string): string | undefined {
+/**
+ * Three-letter English words that are not airport codes.
+ *
+ * A real confirmation's fine print says "arrive 2 hours before your scheduled
+ * DEPARTURE FOR U.S. flights" — and the weak branch read FOR as the origin,
+ * because it sits right after a departure keyword. Same failure as reading
+ * "at 9:15" as flight AT9.
+ */
+const NOT_AIRPORT_WORDS = new Set([
+  'FOR', 'THE', 'AND', 'YOU', 'ARE', 'NOT', 'ALL', 'CAN', 'HAS', 'WAS', 'OUR',
+  'YOUR', 'ANY', 'NEW', 'ONE', 'TWO', 'PER', 'USE', 'GET', 'SEE', 'MAY', 'NOW',
+  'DAY', 'ETA', 'ETD', 'PDF', 'FAQ', 'USA', 'HRS', 'MIN', 'AIR',
+]);
+
+function findOrigin(text: string, original?: string): string | undefined {
   const arrow = text.match(/\b([A-Z]{3})\b\s*(?:→|->|—|–|-|TO)\s*\b([A-Z]{3})\b/);
   if (arrow) return arrow[1];
 
   const paren = text.match(/\(([A-Z]{3})\)/);
   if (paren) return paren[1];
 
+  /*
+   * "FLL Fort Lauderdale" — a code followed by a Capitalised city name. This is
+   * how every real airline email writes it, and the CASE is the signal, so it
+   * runs against the original text rather than the upper-cased copy. An
+   * upper-cased search cannot tell "FLL Fort" from "FOR U.S.".
+   */
+  if (original) {
+    const cityish = original.match(/\b([A-Z]{3})\s+[A-Z][a-z]{2,}/);
+    if (cityish && !NOT_AIRPORT_WORDS.has(cityish[1])) return cityish[1];
+  }
+
   const dep = text.match(
     /\b(?:DEPARTS?|DEPARTING|DEPARTURE|FROM|ORIGIN)\b[^A-Z]{0,20}\b([A-Z]{3})\b/,
   );
-  return dep ? dep[1] : undefined;
+  return dep && !NOT_AIRPORT_WORDS.has(dep[1]) ? dep[1] : undefined;
 }
 
 /** Dates: "14 Aug 2026", "Aug 14, 2026", "2026-08-14", "08/14/2026". */
@@ -112,7 +137,24 @@ function findOrigin(text: string): string | undefined {
  * fallback for the same reason.
  */
 const DEPARTURE_CUE = /\b(?:depart(?:s|ing|ure)?|outbound|takeoff|leaves|flight\s+\w*\d)/i;
-const BOOKING_LINE = /^.*\b(?:booked|purchased|issued|reserved|confirmed on)\b.*$/gim;
+
+/**
+ * Words that mark a date as the BOOKING date, not the flight date.
+ *
+ * Matched in a small window before a candidate — never used to delete text.
+ * The first cut stripped whole LINES containing these, which was catastrophic
+ * on a real email: HTML-stripped confirmations arrive as a SINGLE line, and
+ * every footer says "All Rights Reserved", so one match deleted the entire
+ * document (measured: 2358 chars -> 1). Found by running a genuine American
+ * Airlines check-in email through the parser; no invented fixture had a
+ * footer.
+ */
+const BOOKING_CUE = /\b(?:booked|purchased|issued|confirmed)\b/i;
+
+/** How far back to look for a booking cue. Wide enough to span "Booked on
+ *  January 12, 2026 at " before a time; narrow enough that a departure line
+ *  further down the email is unaffected. */
+const BOOKING_WINDOW = 45;
 
 function findDate(text: string): string | undefined {
   const cue = text.search(DEPARTURE_CUE);
@@ -120,28 +162,36 @@ function findDate(text: string): string | undefined {
     const after = findDateIn(text.slice(cue));
     if (after) return after;
   }
-  return findDateIn(text.replace(BOOKING_LINE, ''));
+  /*
+   * Fallback scans the WHOLE document and rejects candidates individually by
+   * what precedes them, rather than deleting text wholesale.
+   */
+  return findDateIn(text, true);
 }
 
-function findDateIn(text: string): string | undefined {
+function findDateIn(text: string, skipBooking = false): string | undefined {
+  /** True when the 30 chars before a match name it as a booking date. */
+  const isBooking = (index: number) =>
+    skipBooking && BOOKING_CUE.test(text.slice(Math.max(0, index - BOOKING_WINDOW), index));
+
   const iso = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  if (iso && !isBooking(iso.index ?? 0)) return `${iso[1]}-${iso[2]}-${iso[3]}`;
 
   const dMonY = text.match(/\b(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(20\d{2})\b/);
-  if (dMonY) {
+  if (dMonY && !isBooking(dMonY.index ?? 0)) {
     const mo = MONTHS[dMonY[2].toLowerCase()];
     if (mo) return `${dMonY[3]}-${pad(mo)}-${pad(Number(dMonY[1]))}`;
   }
 
   const monDY = text.match(/\b([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(20\d{2})\b/);
-  if (monDY) {
+  if (monDY && !isBooking(monDY.index ?? 0)) {
     const mo = MONTHS[monDY[1].toLowerCase()];
     if (mo) return `${monDY[3]}-${pad(mo)}-${pad(Number(monDY[2]))}`;
   }
 
   // US-style numeric. Ambiguous with D/M/Y, so it is the last resort.
   const slash = text.match(/\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/);
-  if (slash) {
+  if (slash && !isBooking(slash.index ?? 0)) {
     const a = Number(slash[1]);
     const b = Number(slash[2]);
     // If the first number can't be a month, assume D/M/Y.
@@ -152,12 +202,24 @@ function findDateIn(text: string): string | undefined {
 }
 
 /** Times: "2:30 PM", "14:30", "2.30pm". Prefers one labelled as departure. */
+/** First "H:MM am/pm" whose preceding 30 chars do not name it a booking. */
+function firstTimeNotAfterBooking(text: string): RegExpMatchArray | null {
+  for (const m of text.matchAll(/\b(\d{1,2})[:.](\d{2})\s*([ap]\.?m\.?)\b/gi)) {
+    const before = text.slice(Math.max(0, (m.index ?? 0) - BOOKING_WINDOW), m.index ?? 0);
+    if (!BOOKING_CUE.test(before)) return m;
+  }
+  return null;
+}
+
 function findTime(text: string): string | undefined {
   const near =
     text.match(/(?:depart(?:s|ing|ure)?|takeoff|leaves)\b[^\d]{0,30}(\d{1,2})[:.](\d{2})\s*([ap]\.?m\.?)?/i) ??
-    // Booking lines carry times too ("Booked ... at 9:15 AM"), and this
-    // fallback used to take them.
-    text.replace(BOOKING_LINE, '').match(/\b(\d{1,2})[:.](\d{2})\s*([ap]\.?m\.?)\b/i) ??
+    /*
+     * Booking lines carry times too ("Booked ... at 9:15 AM"). Rejected by
+     * what PRECEDES the match, never by deleting text — the line-based strip
+     * this replaces wiped whole single-line emails.
+     */
+    firstTimeNotAfterBooking(text) ??
     text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
   if (!near) return undefined;
 
@@ -184,7 +246,7 @@ export function parseItinerary(raw: string): ParsedItinerary {
     out.found.push('flight number');
   }
 
-  const originAirportIata = findOrigin(upper);
+  const originAirportIata = findOrigin(upper, text);
   if (originAirportIata) {
     out.originAirportIata = originAirportIata;
     out.found.push('airport');
