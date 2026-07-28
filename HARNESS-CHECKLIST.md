@@ -241,9 +241,22 @@ edits, against a rebuilt artifact each time. Identical, criterion for criterion:
 | single-flow-check | 4/4 | 4/4 |
 | audit-batch2-check | 8/9 | 8/9 — same criterion 3 |
 
-Run in Chromium, not WebKit: this container has no WebKit build. Stated because
-it matters — WebKit is where this project's defects have historically appeared,
-so the CI job installs WebKit and these numbers are the weaker evidence.
+Run in Chromium, not WebKit: the container this ran in has no WebKit build.
+Stated because it matters — WebKit is where this project's defects have
+historically appeared, so those were the weaker numbers.
+
+**The CI job then supplied the stronger ones.** First run of
+`browser-evidence` on this branch, in real WebKit, reproduced the table above
+criterion for criterion: flow 5/5 at `car 2h | rideshare 2h 6m | transit 2h 7m`
+— the same three figures — terminal-state 8/8, single-flow 4/4, audit-batch2 8/9
+failing criterion 3 with the same numbers (`row 1-in-14 (7.1%) vs dots 19/20
+(5.0%)`). The only engine difference anywhere in the run was the vibe-title
+contrast in criterion 8, 5.7:1 in WebKit against 5.08:1 in Chromium; both clear
+4.5:1, and the criterion asserts the threshold rather than the value.
+
+That also confirms `continue-on-error` behaves as intended rather than as a
+mute: the step exits 1, the failure prints in full, and the job still passes on
+the strength of the other eight.
 
 **4 — CI.** `.github/workflows/ci.yml`, two jobs. `gates` runs lint → typecheck
 → test → build, cheapest first. `browser-evidence` installs WebKit, builds,
