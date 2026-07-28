@@ -268,6 +268,7 @@ export default function App() {
   }, [result, resultFlightNumber, detailed, nudgeMinutes]);
 
   const openTrip = useCallback((trip: SavedTrip) => {
+    let opened: TimelineResult;
     if (trip.mode === 'quick') {
       /*
        * Legacy quick trips keep their EXACT saved plan.
@@ -297,12 +298,20 @@ export default function App() {
         },
         tripDetails: {
           ...d.tripDetails,
-          bagType: q.hasCheckedBags ? 'checked' : d.tripDetails.bagType,
+          /*
+           * Explicit both ways. Setting bagType only when bags were checked
+           * left the form's current value in place otherwise — so a bagless
+           * legacy trip opened while the form held "2 checked bags" showed an
+           * assumptions row claiming bags the estimateQuick plan never priced.
+           */
+          bagType: q.hasCheckedBags ? 'checked' : 'carry_on_only',
+          numberOfBags: q.hasCheckedBags ? Math.max(1, d.tripDetails.numberOfBags) : 0,
           travelStyle: getVibe(vibeId).travelStyle,
         },
       }));
       setVibe(vibeId);
-      setResult(estimateQuick(q));
+      opened = estimateQuick(q);
+      setResult(opened);
       setResultFlightNumber('');
     } else {
       const saved = trip.input as DetailedInput;
@@ -323,22 +332,23 @@ export default function App() {
       };
       setDetailed(input);
       setVibe(vibeForTravelStyle(input.tripDetails.travelStyle));
-      setResult(estimateDetailed(input));
+      opened = estimateDetailed(input);
+      setResult(opened);
       setResultFlightNumber(input.flightInfo.flightNumber);
     }
     setNudgeMinutes(trip.nudgeMinutes ?? 0);
     setSavedThis(true);
     setView('result');
     /*
-     * Announce, like submit does. Opening a saved trip swapped the whole view
-     * in silence — a screen-reader user got no confirmation anything happened.
-     * Found by this run's own gate: it grepped for the announcement text and
-     * discovered this path never produces it.
+     * Announce, like submit does — from the result each branch ALREADY
+     * computed. The first cut recomputed from trip.input RAW, bypassing the
+     * defensive merge above, so an old-schema detailed trip (saved before
+     * accessibilityNeeds existed) threw "Cannot read properties of undefined
+     * (reading 'mobilityPace')" — the precise crash the merge exists to
+     * prevent, reintroduced by the fix for a different bug. Reproduced in a
+     * seam test before this change.
      */
-    const r = trip.mode === 'quick'
-      ? estimateQuick({ ...makeDefaultQuickInput(), ...(trip.input as QuickInput) })
-      : estimateDetailed(trip.input as DetailedInput);
-    focusResult(r);
+    focusResult(opened);
   }, [detailed, focusResult]);
 
   const handleDelete = useCallback((id: string) => {
