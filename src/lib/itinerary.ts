@@ -53,6 +53,19 @@ const AMBIGUOUS_CODES = new Set([
 
 const CODE = String.raw`([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})`;
 
+/**
+ * Carrier names to IATA codes.
+ *
+ * JetBlue writes "JetBlue Flight 0858" — the number with no code at all. Every
+ * coded pattern misses it, so a genuine JetBlue email produced no flight
+ * number even after the tracking-URL noise was removed. The code is knowable:
+ * the carrier's name is sitting next to the number.
+ */
+const CARRIER_CODES: Record<string, string> = {
+  JETBLUE: 'B6', AMERICAN: 'AA', DELTA: 'DL', UNITED: 'UA', SOUTHWEST: 'WN',
+  ALASKA: 'AS', SPIRIT: 'NK', FRONTIER: 'F9', ALLEGIANT: 'G4', HAWAIIAN: 'HA',
+};
+
 function findFlightNumber(text: string): string | undefined {
   /*
    * Strong signal first: a code sitting next to the word "flight". This is how
@@ -62,6 +75,16 @@ function findFlightNumber(text: string): string | undefined {
    */
   const ctx = text.match(new RegExp(String.raw`\b(?:FLIGHT|FLT)\s*(?:NO\.?|#|:)?\s*` + CODE));
   if (ctx && /[A-Z]/.test(ctx[1])) return `${ctx[1]}${ctx[2]}`;
+
+  /*
+   * A named carrier beside a bare number: "JetBlue Flight 0858". Still a
+   * strong signal — the word "Flight" and a real carrier name are both
+   * present, only the two-letter code is missing.
+   */
+  const named = text.match(
+    new RegExp(String.raw`\b(` + Object.keys(CARRIER_CODES).join('|') + String.raw`)\b[^\n]{0,20}?\bFLIGHT\s*#?\s*(\d{2,4})\b`),
+  );
+  if (named) return `${CARRIER_CODES[named[1]]}${String(Number(named[2]))}`;
 
   // Weak fallback: scan all candidates, skipping tokens that are ordinary
   // English when nothing marks them as a flight.
@@ -106,14 +129,34 @@ function findOrigin(text: string, original?: string): string | undefined {
   if (paren) return paren[1];
 
   /*
+   * "PHX FLL" — two codes side by side, origin first. Same rule as the arrow
+   * pair, which this email format writes without an arrow. It must be tried
+   * BEFORE the city-name branch, because that branch happily matches
+   * "FLL JetBlue" and would hand back the DESTINATION as the origin.
+   */
+  const pair = text.match(/\b([A-Z]{3})\s+([A-Z]{3})\b/);
+  if (pair && !NOT_AIRPORT_WORDS.has(pair[1]) && !NOT_AIRPORT_WORDS.has(pair[2])) {
+    return pair[1];
+  }
+
+  /*
    * "FLL Fort Lauderdale" — a code followed by a Capitalised city name. This is
    * how every real airline email writes it, and the CASE is the signal, so it
    * runs against the original text rather than the upper-cased copy. An
    * upper-cased search cannot tell "FLL Fort" from "FOR U.S.".
    */
   if (original) {
-    const cityish = original.match(/\b([A-Z]{3})\s+[A-Z][a-z]{2,}/);
-    if (cityish && !NOT_AIRPORT_WORDS.has(cityish[1])) return cityish[1];
+    /*
+     * Carrier names are Capitalised words too. "FLL JetBlue" must not read as
+     * "airport FLL, city JetBlue" — that is how the destination got returned
+     * as the origin.
+     */
+    const CARRIERS = /^(JetBlue|American|Delta|United|Southwest|Alaska|Spirit|Frontier|Allegiant|Hawaiian|Air|British|Virgin|Lufthansa|Emirates|Qatar)$/;
+    for (const m of original.matchAll(/\b([A-Z]{3})\s+([A-Z][a-z]{2,})/g)) {
+      if (NOT_AIRPORT_WORDS.has(m[1])) continue;
+      if (CARRIERS.test(m[2])) continue;
+      return m[1];
+    }
   }
 
   const dep = text.match(
@@ -251,8 +294,24 @@ function findTime(text: string): string | undefined {
   return `${pad(h)}:${pad(min)}`;
 }
 
+/**
+ * Tracking links are noise that matches everything.
+ *
+ * A real marketing email is mostly click-tracking URLs — dense random
+ * alphanumerics that satisfy almost any pattern. A genuine JetBlue email
+ * yielded flight "BV40", scraped out of one, and presented it as though read
+ * off the ticket. Nothing inside a URL is ever itinerary data here, so it is
+ * removed before anything is looked for.
+ */
+function stripUrls(text: string): string {
+  return text
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\bwww\.\S+/gi, ' ')
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ');
+}
+
 export function parseItinerary(raw: string): ParsedItinerary {
-  const text = raw.replace(/ /g, ' ').slice(0, 20_000);
+  const text = stripUrls(raw.replace(/\u00a0/g, ' ')).slice(0, 20_000);
   const upper = text.toUpperCase();
 
   const out: ParsedItinerary = { found: [] };
