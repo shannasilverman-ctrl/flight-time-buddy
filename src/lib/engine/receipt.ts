@@ -112,7 +112,11 @@ export function buildReceipt(result: TimelineResult, shownLeaveBy?: Date): Recei
   }
 
   const rows: ReceiptRow[] = [];
-  let cursor = result.departsAt;
+  // Both branches below set this from their own anchor before reading it, so
+  // seeding it with departsAt only looked like a starting point — the value was
+  // never read. Declared unassigned instead, which makes TypeScript prove the
+  // branches still cover every path rather than leaving a dead store behind.
+  let cursor: Date;
 
   if (result.binding === 'bag-drop' && result.bagDropDeadline) {
     const cutoffMinutes = Math.round((result.departsAt.getTime() - result.bagDropDeadline.getTime()) / 60000);

@@ -37,21 +37,76 @@ Then open <http://localhost:5173>.
 | `npm run preview` | Serve the production build locally |
 | `npm test` | Run the test suite once |
 | `npm run test:watch` | Run tests in watch mode |
+| `npm run lint` | ESLint over `src/`, `scripts/`, `public/*.js` and the configs |
+| `npx tsc --noEmit` | Type-check without emitting |
 
 ---
 
-## Self-hosting
+## Gates
+
+Four gates guard this project. `.github/workflows/ci.yml` runs all of them on
+every push and pull request, so the state below is checked rather than
+remembered.
+
+| Gate | Command | Notes |
+| --- | --- | --- |
+| Lint | `npm run lint` | `--max-warnings 0`; a warning fails the build |
+| Types | `npx tsc --noEmit` | |
+| Tests | `npm test` | 248 tests |
+| Build | `npm run build` | Also exercises the 1,155-page prerender |
+
+### Browser evidence
+
+There is no jsdom rig here, on purpose. UI behaviour is asserted against a real
+built artifact in WebKit, because that is the engine where every defect this app
+has shipped was actually found. Build first, serve `dist/`, then point each
+script at it:
+
+```bash
+npm run build
+npx vite preview --port 5299 --strictPort &
+node scripts/flow-check.mjs           http://localhost:5299
+node scripts/terminal-state-check.mjs http://localhost:5299
+node scripts/single-flow-check.mjs    http://localhost:5299
+node scripts/audit-batch2-check.mjs   http://localhost:5299
+```
+
+**`audit-batch2-check` fails criterion 3 today, and it is a real finding, not a
+broken check.** The risk row reads "about 1 in 14" (7.1%) while the dotplot two
+lines below shows 19 of 20 (5.0%). Both are derived from the same bucket in
+`risk.ts` — precisely so they *cannot* drift — but 20 dots cannot express 1/14,
+and `Math.round(1/14 * 20)` lands on one late dot. Widening the tolerance,
+plotting more dots, or dropping one of the two framings is a product decision;
+until it is made, CI runs this suite with the failure visible in the log rather
+than hidden or suppressed.
+
+---
+
+## Deploying
 
 The build output is **plain static files**. There is no server component, no
 database, and nothing to configure.
 
+Two hosts are one-click, because both read `public/_headers` and
+`public/_redirects` natively from the publish directory — the security headers,
+the cache policy and the SPA fallback travel with the build:
+
+| Host | Setup |
+| --- | --- |
+| **Cloudflare Pages** | Current production target. Connect the repo; build `npm run build`, output `dist`. `CF_PAGES_COMMIT_SHA` is picked up automatically for the build id. |
+| **Netlify** | `netlify.toml` is committed. Connect the repo and deploy — no dashboard configuration. |
+
+Those two files are deliberately the only copy of that configuration. Both were
+written in response to a real outage (read the comments in
+`public/_redirects` before changing either), and a second copy on a third host
+would drift silently. Vercel does not read them, so deploying there means
+translating the CSP and cache rules by hand and accepting that risk knowingly —
+which is why no `vercel.json` ships here.
+
+### Anywhere else
+
 ```bash
 npm run build
-```
-
-Then serve `dist/` from anywhere:
-
-```bash
 npx serve dist
 ```
 
@@ -195,6 +250,33 @@ them. There are no analytics, no cookies, and no accounts.
 the flight number and your IP. It fires only when you press the lookup button —
 never as you type — and everything else works without it. No server of ours is
 involved, because there isn't one.
+
+---
+
+## Dependency advisories
+
+`npm audit` currently reports five advisories: esbuild, vite, vite-node,
+`@vitest/mocker` and vitest. **None of them reach production**, and the reason
+is structural rather than lucky:
+
+- Every one is a flaw in a *development server* — the esbuild dev server
+  answering cross-origin requests, `server.fs.deny` bypasses on Windows, and
+  arbitrary file read via the Vitest UI server (which this project does not
+  enable).
+- All five packages are `devDependencies`. What ships is the contents of
+  `dist/`: HTML, CSS, JS and images. No part of Vite or Vitest is in it.
+
+`npm audit fix --force` resolves them by installing Vite 8, a three-major-version
+jump that would put the build, the 1,155-page prerender and the Vitest
+configuration through a breaking change to fix nothing that is exposed. That
+upgrade is worth doing on its own terms, with the gates watched — not as an
+audit-driven reflex.
+
+To check the advisories that would actually affect a user:
+
+```bash
+npm audit --omit=dev
+```
 
 ---
 

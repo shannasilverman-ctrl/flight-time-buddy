@@ -1,0 +1,30 @@
+# Netlify deployment.
+#
+# Deliberately thin. The security headers, the cache policy and the SPA
+# fallback all live in public/_headers and public/_redirects, which Netlify
+# reads natively from the publish directory — the same two files Cloudflare
+# Pages already reads in production.
+#
+# Restating any of that here would create a second copy of a Content-Security-
+# Policy and a cache policy that were both written the hard way, in response to
+# a real outage (see the comments in public/_redirects). Two copies drift, and
+# the drift would be silent. One source of truth, read by both hosts.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  # Matches .github/workflows/ci.yml, so a build that passes CI is the build
+  # that ships. The prerender step runs under --experimental-strip-types, which
+  # needs Node 22 or newer.
+  NODE_VERSION = "22"
+
+# Deploy previews and branch builds get the same treatment as production: this
+# app has no server, no environment variables and no secrets, so there is
+# nothing to vary between contexts.
+[context.deploy-preview]
+  command = "npm run build"
+
+[context.branch-deploy]
+  command = "npm run build"

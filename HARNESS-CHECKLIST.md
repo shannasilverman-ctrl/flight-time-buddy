@@ -175,3 +175,112 @@ promise may only render where its panels exist.
 - Legacy quick trips at buffer extremes (0.6x/1.75x) keep estimateQuick for
   their EXACT saved plan; editing moves them to the unified path deliberately.
 - estimateQuick and its parity oracle stay: they are the legacy-trip contract.
+
+---
+
+# Harness run 4 — the gates themselves
+
+**Goal:** make the gate table above something a machine checks on every push
+rather than something a person retypes, and close the one gate this project has
+never had. Every prior run in this file ends with a line like "tests 234 pass ·
+typecheck clean · lint UNAVAILABLE". That honesty was the right call; it was
+also load-bearing on somebody remembering to run them.
+
+## Gate availability (Phase 0)
+
+| Gate | Before | After |
+| --- | --- | --- |
+| tests | available — 248 pass | unchanged, now runs in CI |
+| typecheck | available — clean | unchanged, now runs in CI |
+| build | available | unchanged, now runs in CI |
+| lint | **UNAVAILABLE — never claimed** | **available — `npm run lint`, clean at `--max-warnings 0`** |
+| component tests | UNAVAILABLE — no jsdom rig | unchanged. Still WebKit, now in CI |
+
+## Acceptance criteria
+
+1. `npm run lint` exists, covers `src/`, `scripts/`, `public/*.js` and the
+   config files, and exits 0 with zero warnings.
+2. The linter is not made to pass by disabling the rules that fire. Every
+   suppression is at the site, names the rule, and carries its reason.
+3. No behaviour change: the four browser suites return exactly what they
+   returned before the run, criterion for criterion.
+4. CI runs lint, typecheck, test and build on every push and pull request.
+5. Deploying to a second host requires no second copy of the CSP or the cache
+   policy.
+
+## Evidence log
+
+**1 — lint exists and is clean.** 29 problems on first run; 0 after.
+`npm run lint` → exit 0, no output.
+
+**2 — how those 29 were closed**, because "I turned the rules off" and "I fixed
+the code" both end at zero and only one of them is worth anything:
+
+| Count | Finding | Resolution |
+| --- | --- | --- |
+| 19 | `no-undef` on `document`/`window` in `scripts/*.mjs` | Config. These are Playwright drivers: Node at the top level, browser inside every `page.evaluate()` body. Both global sets belong. |
+| 4 | `no-unused-vars` on `catch (e)` in `public/*.js` | Config. `recover.js` is deliberately ES5 — it must run on the oldest browser holding a poisoned cache. Modernising it to `catch {}` for a linter would raise that baseline. |
+| 1 | `no-irregular-whitespace` in `ics.ts` | Config, scoped. The U+202F is inside the regex that strips U+202F from `toLocaleTimeString` output. Exempted in strings and regexes, still enforced in code. |
+| 1 | `no-useless-assignment` in `receipt.ts` | **Real defect, fixed.** `let cursor = result.departsAt` was read by neither branch — both set it from their own anchor first. Now `let cursor: Date`, which makes the compiler prove the branches still cover every path. |
+| 3 | `react-hooks/set-state-in-effect` | Suppressed at each site with its reason. New in react-hooks v7 and about render cost, not correctness. Two are one-render cursor/staleness corrections; the third is mount-only ingestion of the share URL, which is the synchronise-with-an-external-system case effects exist for. |
+| 1 | `react-hooks/exhaustive-deps` in `AirportPicker` | Suppressed with its reason. `worldReady` looks unnecessary because the callback never names it, but `searchWorldAirports` resolves against a module-level dataset React cannot observe. Remove the dep and the list stays stuck on tuned airports until the next keystroke. |
+
+`grep -rn "eslint-disable" src/` returns **five**, not the four added here. The
+fifth, in `TimelineView.tsx:134`, was already in the tree — written against a
+linter the project did not have, so it has been inert documentation until now
+and only became load-bearing with this run. Counted here because a suppression
+nobody knows about is the thing this table exists to prevent.
+
+**3 — no behaviour change.** All four browser suites run before and after the
+edits, against a rebuilt artifact each time. Identical, criterion for criterion:
+
+| Suite | Before | After |
+| --- | --- | --- |
+| flow-check | 5/5 · car 2h \| rideshare 2h 6m \| transit 2h 7m | 5/5 · identical |
+| terminal-state-check | 8/8 | 8/8 |
+| single-flow-check | 4/4 | 4/4 |
+| audit-batch2-check | 8/9 | 8/9 — same criterion 3 |
+
+Run in Chromium, not WebKit: this container has no WebKit build. Stated because
+it matters — WebKit is where this project's defects have historically appeared,
+so the CI job installs WebKit and these numbers are the weaker evidence.
+
+**4 — CI.** `.github/workflows/ci.yml`, two jobs. `gates` runs lint → typecheck
+→ test → build, cheapest first. `browser-evidence` installs WebKit, builds,
+serves `dist/`, and runs the four suites.
+
+**5 — second host.** `netlify.toml` is build command, publish directory and Node
+version, and nothing else. `public/_headers` and `public/_redirects` stay the
+only copy of the CSP and cache policy; Netlify and Cloudflare Pages both read
+them natively.
+
+## Found, not fixed
+
+`audit-batch2-check` criterion 3 fails on unmodified `main` — verified by
+running it against a `dist/` built before any edit in this run. It is a real
+disagreement a traveller can see: the risk row says "about 1 in 14" (7.1%) and
+the dotplot two lines below shows 19 of 20 (5.0%).
+
+Not a regression, and not a broken assertion. `risk.ts` already derives both
+framings from one bucket specifically so they cannot drift — the comment above
+`riskBucket` describes fixing this exact defect. The residue is resolution:
+20 dots cannot express 1/14, and `Math.round(1/14 * 20)` is 1 late dot. The
+comment on `quantileMakeCount` anticipates the problem at 1-in-80 and does not
+notice it also bites at 1-in-14.
+
+Choosing between a wider tolerance, a finer plot, and dropping one framing is a
+product decision about how to present risk, not a lint or CI decision. Left for
+its own run, with the check kept visible in CI rather than suppressed.
+
+## Knowingly left undone
+
+- No type-aware linting. `tsc -b` already covers these files and is the
+  authority on types; a second type-aware pass would double build time to
+  re-derive what the typechecker knows.
+- The Vite 5 → 8 upgrade that `npm audit fix --force` wants. All five
+  advisories are dev-server-only and every affected package is a
+  `devDependency`; `npm audit --omit=dev` reports 0. Worth doing deliberately,
+  with these gates watched — not as an audit-driven reflex.
+- No `vercel.json`. Vercel does not read `_headers`/`_redirects`, so supporting
+  it means a hand-translated second copy of a CSP written in response to an
+  outage. Documented as a knowing omission in README.md.
