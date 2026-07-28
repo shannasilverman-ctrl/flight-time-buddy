@@ -170,28 +170,45 @@ function findDate(text: string): string | undefined {
 }
 
 function findDateIn(text: string, skipBooking = false): string | undefined {
-  /** True when the 30 chars before a match name it as a booking date. */
+  /** True when the chars just before a match name it as a booking date. */
   const isBooking = (index: number) =>
     skipBooking && BOOKING_CUE.test(text.slice(Math.max(0, index - BOOKING_WINDOW), index));
 
-  const iso = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
-  if (iso && !isBooking(iso.index ?? 0)) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  /**
+   * Scan EVERY match of a pattern, not just the first.
+   *
+   * The first cut tested only `text.match(...)` — the first hit — so on a real
+   * AA booking receipt beginning "Issued: May 27, 2026" it correctly rejected
+   * that date as a booking date and then never looked for the flight date
+   * further down. The email parsed with a flight number, an airport and a time
+   * but NO date. Rejecting a candidate has to mean "try the next one", not
+   * "give up on this format".
+   */
+  const firstUsable = (re: RegExp): RegExpMatchArray | undefined => {
+    for (const m of text.matchAll(re)) {
+      if (!isBooking(m.index ?? 0)) return m;
+    }
+    return undefined;
+  };
 
-  const dMonY = text.match(/\b(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(20\d{2})\b/);
-  if (dMonY && !isBooking(dMonY.index ?? 0)) {
+  const iso = firstUsable(/\b(20\d{2})-(\d{2})-(\d{2})\b/g);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+
+  const dMonY = firstUsable(/\b(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(20\d{2})\b/g);
+  if (dMonY) {
     const mo = MONTHS[dMonY[2].toLowerCase()];
     if (mo) return `${dMonY[3]}-${pad(mo)}-${pad(Number(dMonY[1]))}`;
   }
 
-  const monDY = text.match(/\b([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(20\d{2})\b/);
-  if (monDY && !isBooking(monDY.index ?? 0)) {
+  const monDY = firstUsable(/\b([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(20\d{2})\b/g);
+  if (monDY) {
     const mo = MONTHS[monDY[1].toLowerCase()];
     if (mo) return `${monDY[3]}-${pad(mo)}-${pad(Number(monDY[2]))}`;
   }
 
   // US-style numeric. Ambiguous with D/M/Y, so it is the last resort.
-  const slash = text.match(/\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/);
-  if (slash && !isBooking(slash.index ?? 0)) {
+  const slash = firstUsable(/\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/g);
+  if (slash) {
     const a = Number(slash[1]);
     const b = Number(slash[2]);
     // If the first number can't be a month, assume D/M/Y.
