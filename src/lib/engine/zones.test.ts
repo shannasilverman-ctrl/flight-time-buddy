@@ -65,14 +65,38 @@ describe('isValidZone', () => {
 });
 
 describe('zonesAgree', () => {
+  /*
+   * Pinned instants, because this block used to read the clock.
+   *
+   * The "same clock" case paired America/Los_Angeles with America/Vancouver
+   * and let `at` default to `new Date()`. It passed when it was written, in
+   * July, when both zones sat at UTC-7 — and started failing at the November
+   * fallback, because tzdata 2026e puts British Columbia on permanent daylight
+   * time. Vancouver now holds UTC-7 all year while Los Angeles returns to
+   * UTC-8, so the pair agrees for roughly half the year and which half decided
+   * whether the suite passed.
+   *
+   * README.md's porting notes name this exact shape as a defect already fixed
+   * once in this project: seeding a date calculation with `new Date()` makes
+   * the result depend on when it ran. A test is not exempt from that.
+   *
+   * Tijuana replaces Vancouver because it has followed US DST rules since
+   * 2010, so it tracks Los Angeles in both directions and the assertion does
+   * not turn on which tzdata vintage the runner happens to ship.
+   */
+  const WINTER = new Date('2026-12-30T18:00:00Z');
+  const SUMMER = new Date('2026-07-15T18:00:00Z');
+
   it('is true for different names that show the same clock', () => {
-    // Telling a Los Angeles traveller that times are "in America/Vancouver"
-    // would be noise — the clock is identical.
-    expect(zonesAgree('America/Los_Angeles', 'America/Vancouver')).toBe(true);
+    // Telling a Los Angeles traveller that times are "in America/Tijuana"
+    // would be noise — the clock is identical, on both sides of a transition.
+    expect(zonesAgree('America/Los_Angeles', 'America/Tijuana', WINTER)).toBe(true);
+    expect(zonesAgree('America/Los_Angeles', 'America/Tijuana', SUMMER)).toBe(true);
   });
 
   it('is false when the clock genuinely differs', () => {
-    expect(zonesAgree('America/Los_Angeles', 'America/New_York')).toBe(false);
+    expect(zonesAgree('America/Los_Angeles', 'America/New_York', WINTER)).toBe(false);
+    expect(zonesAgree('America/Los_Angeles', 'America/New_York', SUMMER)).toBe(false);
   });
 });
 
