@@ -37,21 +37,85 @@ Then open <http://localhost:5173>.
 | `npm run preview` | Serve the production build locally |
 | `npm test` | Run the test suite once |
 | `npm run test:watch` | Run tests in watch mode |
+| `npm run lint` | ESLint over `src/`, `scripts/`, `public/*.js` and the configs |
+| `npx tsc --noEmit` | Type-check without emitting |
 
 ---
 
-## Self-hosting
+## Gates
+
+Four gates guard this project. `.github/workflows/ci.yml` runs all of them on
+every push and pull request, so the state below is checked rather than
+remembered.
+
+| Gate | Command | Notes |
+| --- | --- | --- |
+| Lint | `npm run lint` | `--max-warnings 0`; a warning fails the build |
+| Types | `npx tsc --noEmit` | |
+| Tests | `npm test` | 248 tests |
+| Build | `npm run build` | Also exercises the 1,155-page prerender |
+
+### Browser evidence
+
+There is no jsdom rig here, on purpose. UI behaviour is asserted against a real
+built artifact in WebKit, because that is the engine where every defect this app
+has shipped was actually found. Build first, serve `dist/`, then point each
+script at it:
+
+```bash
+npm run build
+npx vite preview --port 5299 --strictPort &
+node scripts/flow-check.mjs           http://localhost:5299
+node scripts/terminal-state-check.mjs http://localhost:5299
+node scripts/single-flow-check.mjs    http://localhost:5299
+node scripts/audit-batch2-check.mjs   http://localhost:5299
+```
+
+All four suites pass, and CI runs them on every push. Two things in here rotted
+once and were fixed by making them independent of the calendar rather than by
+re-pinning them:
+
+- `single-flow-check` seeded a legacy trip departing on a hard-coded date. Once
+  that date passed, the app correctly showed the gate-closed terminal state,
+  which deliberately suppresses the leave-by the check reads — so the gate
+  reported the app broken for doing exactly what it was built to do. The date
+  now rolls to the next Friday, keeping the weekday and hour `peak.ts` reads so
+  the 12:00 PM parity pin still means what it was measured at.
+- `zones.test.ts` compared Los Angeles with Vancouver using the current clock.
+  tzdata 2026e puts British Columbia on permanent daylight time, so that pair
+  agrees for roughly half the year. Both instants are pinned now.
+
+The shape is the one the porting notes below already name: a date calculation
+seeded with `new Date()` depends on when it ran. Tests are not exempt from it,
+and neither are gates.
+
+---
+
+## Deploying
 
 The build output is **plain static files**. There is no server component, no
 database, and nothing to configure.
 
+Two hosts are one-click, because both read `public/_headers` and
+`public/_redirects` natively from the publish directory — the security headers,
+the cache policy and the SPA fallback travel with the build:
+
+| Host | Setup |
+| --- | --- |
+| **Cloudflare Pages** | Current production target. Connect the repo; build `npm run build`, output `dist`. `CF_PAGES_COMMIT_SHA` is picked up automatically for the build id. |
+| **Netlify** | `netlify.toml` is committed. Connect the repo and deploy — no dashboard configuration. |
+
+Those two files are deliberately the only copy of that configuration. Both were
+written in response to a real outage (read the comments in
+`public/_redirects` before changing either), and a second copy on a third host
+would drift silently. Vercel does not read them, so deploying there means
+translating the CSP and cache rules by hand and accepting that risk knowingly —
+which is why no `vercel.json` ships here.
+
+### Anywhere else
+
 ```bash
 npm run build
-```
-
-Then serve `dist/` from anywhere:
-
-```bash
 npx serve dist
 ```
 
@@ -195,6 +259,33 @@ them. There are no analytics, no cookies, and no accounts.
 the flight number and your IP. It fires only when you press the lookup button —
 never as you type — and everything else works without it. No server of ours is
 involved, because there isn't one.
+
+---
+
+## Dependency advisories
+
+`npm audit` currently reports five advisories: esbuild, vite, vite-node,
+`@vitest/mocker` and vitest. **None of them reach production**, and the reason
+is structural rather than lucky:
+
+- Every one is a flaw in a *development server* — the esbuild dev server
+  answering cross-origin requests, `server.fs.deny` bypasses on Windows, and
+  arbitrary file read via the Vitest UI server (which this project does not
+  enable).
+- All five packages are `devDependencies`. What ships is the contents of
+  `dist/`: HTML, CSS, JS and images. No part of Vite or Vitest is in it.
+
+`npm audit fix --force` resolves them by installing Vite 8, a three-major-version
+jump that would put the build, the 1,155-page prerender and the Vitest
+configuration through a breaking change to fix nothing that is exposed. That
+upgrade is worth doing on its own terms, with the gates watched — not as an
+audit-driven reflex.
+
+To check the advisories that would actually affect a user:
+
+```bash
+npm audit --omit=dev
+```
 
 ---
 

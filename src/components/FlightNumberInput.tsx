@@ -31,7 +31,12 @@ export function FlightNumberInput({
   useEffect(() => () => abortRef.current?.abort(), []);
 
   // A changed flight number invalidates whatever we found for the old one.
+  // Showing a stale route under a number the traveller has since edited is the
+  // failure this prevents, so the write is the point. It is also self-limiting:
+  // the updater returns the same object unless the number actually moved on, so
+  // React bails out and no second render happens in the common case.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setState((s) => (s.kind === 'found' && s.result.flightNumber !== value ? { kind: 'idle' } : s));
   }, [value]);
 

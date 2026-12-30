@@ -42,6 +42,12 @@ export function AirportPicker({
     const seen = new Set(tunedHits.map((a) => a.iata));
     const rest = searchWorldAirports(query, 12).filter((a) => !seen.has(a.iata));
     return [...tunedHits, ...rest].slice(0, 6);
+    // worldReady reads as an unnecessary dependency because the callback never
+    // mentions it, but searchWorldAirports resolves against a module-level
+    // dataset that loadWorldAirports() fills in asynchronously — state React
+    // cannot see. This flag is what tells the memo that dataset arrived. Drop
+    // it and the list stays stuck on tuned airports until the next keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, worldReady]);
 
   useEffect(() => {
@@ -53,6 +59,12 @@ export function AirportPicker({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [open]);
 
+  // Retyping rebuilds the result list, so the old highlighted index would point
+  // at a different airport than the one under the cursor. Resetting it is a
+  // one-render cursor correction, not the cascading-render case the rule warns
+  // about — and with no component-test rig in this project (see
+  // HARNESS-CHECKLIST.md) a rewrite to derived state would ship unverified.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setHighlight(0), [query]);
 
   const choose = (p: AirportProfile) => {

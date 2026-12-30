@@ -123,6 +123,12 @@ export default function App() {
     clearShareUrl();
 
     if (!shared.usable) {
+      // Reading the address bar and draining it into component state is the
+      // "synchronise with an external system" case effects exist for — the URL
+      // is the external system, and it is consumed exactly once on mount. There
+      // is no render loop to cascade: clearShareUrl() above has already removed
+      // the payload, so a re-run would find nothing and return at the guard.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setAnnouncement(
         "We couldn't find a flight in what you shared. Fill in the fields below instead.",
       );
