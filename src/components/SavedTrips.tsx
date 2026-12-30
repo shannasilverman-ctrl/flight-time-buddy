@@ -1,5 +1,6 @@
 import { Plane, Trash2, Clock, Inbox } from 'lucide-react';
 import { formatClock } from '@/lib/ics';
+import { getAirportProfile } from '@/lib/engine';
 import { partitionTrips, type SavedTrip } from '@/lib/storage';
 
 function TripCard({
@@ -14,6 +15,8 @@ function TripCard({
   dimmed?: boolean;
 }) {
   const departs = new Date(trip.departsAt);
+  // Saved times are airport-local, like every other time in the app.
+  const tz = getAirportProfile(trip.originAirportIata)?.timeZone;
   const leaveBy = new Date(trip.leaveBy);
 
   return (
@@ -35,10 +38,10 @@ function TripCard({
               <Clock className="h-3 w-3" />
               Leave by{' '}
               <span className="tnum font-medium text-foreground">
-                {formatClock(leaveBy)}
+                {formatClock(leaveBy, tz)}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="tnum">{formatClock(departs)} departure</span>
+              <span className="tnum">{formatClock(departs, tz)} departure</span>
             </span>
           </span>
         </button>

@@ -156,7 +156,7 @@ export function DetailedPlanner({
     if (!Number.isFinite(lead) || lead <= 0) return null;
     const h = Math.floor(lead / 60);
     const m = lead % 60;
-    return `Leave ${formatClock(leave)} · ${h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`} before departure`;
+    return `Leave ${formatClock(leave, r.timeZone)} · ${h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`} before departure`;
   };
 
   const setAccess = (patch: Partial<typeof tripDetails.accessibilityNeeds>) =>

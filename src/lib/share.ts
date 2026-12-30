@@ -47,14 +47,14 @@ export function buildShareText(
     day: 'numeric',
   });
 
-  const body = result.steps.map((s) => `${formatClock(s.at)}  ${s.label}`).join('\n');
+  const body = result.steps.map((s) => `${formatClock(s.at, result.timeZone)}  ${s.label}`).join('\n');
 
   return (
     `${headline}\n` +
     `${dotRow(makeCount)}  ${makeCount}/${QUANTILE_DOT_COUNT} odds of making it\n\n` +
-    `${date} · Departs ${formatClock(result.departsAt)}\n\n` +
+    `${date} · Departs ${formatClock(result.departsAt, result.timeZone)}\n\n` +
     `${body}\n` +
-    `${formatClock(result.departsAt)}  Departure\n\n` +
+    `${formatClock(result.departsAt, result.timeZone)}  Departure\n\n` +
     `via Flight Time Buddy`
   );
 }
