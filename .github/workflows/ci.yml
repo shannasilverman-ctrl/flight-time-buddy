@@ -108,16 +108,14 @@ jobs:
       - name: Single-flow check
         run: node scripts/single-flow-check.mjs http://localhost:5299
 
-      # 8 of its 9 criteria are enforced. Criterion 3 ("risk row and dotplot
-      # agree") fails on `main` today and is NOT a regression from this
-      # workflow: the row reads "about 1 in 14" (7.1%) while the plot shows
-      # 19 of 20 (5.0%). Both are derived from the same bucket in risk.ts, so
-      # they cannot drift apart — 20 dots simply cannot express 1/14, and
-      # Math.round(1/14 * 20) lands on 1 late dot.
+      # All 9 criteria enforced. This step carried continue-on-error when the
+      # workflow was written, because criterion 3 ("risk row and dotplot
+      # agree") was then failing: the row read "about 1 in 14" (7.1%) against a
+      # plot showing 19 of 20 (5.0%).
       #
-      # Deciding between a wider tolerance, a finer plot, and dropping one
-      # framing is a product call, not a CI call. Recorded here, visible in the
-      # log, and not allowed to mask the other eight.
-      - name: Audit batch-2 check (known failure, criterion 3)
-        continue-on-error: true
+      # It passes now — 1-in-22 (4.5%) against 19/20 (5.0%), 9% apart and
+      # inside tolerance — because main's timezone work moved the bucket. The
+      # exemption went with it. A suppression that outlives the failure it was
+      # written for is just a hole in the gate.
+      - name: Audit batch-2 check
         run: node scripts/audit-batch2-check.mjs http://localhost:5299

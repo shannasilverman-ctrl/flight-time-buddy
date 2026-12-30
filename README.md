@@ -71,14 +71,23 @@ node scripts/single-flow-check.mjs    http://localhost:5299
 node scripts/audit-batch2-check.mjs   http://localhost:5299
 ```
 
-**`audit-batch2-check` fails criterion 3 today, and it is a real finding, not a
-broken check.** The risk row reads "about 1 in 14" (7.1%) while the dotplot two
-lines below shows 19 of 20 (5.0%). Both are derived from the same bucket in
-`risk.ts` — precisely so they *cannot* drift — but 20 dots cannot express 1/14,
-and `Math.round(1/14 * 20)` lands on one late dot. Widening the tolerance,
-plotting more dots, or dropping one of the two framings is a product decision;
-until it is made, CI runs this suite with the failure visible in the log rather
-than hidden or suppressed.
+All four suites pass, and CI runs them on every push. Two things in here rotted
+once and were fixed by making them independent of the calendar rather than by
+re-pinning them:
+
+- `single-flow-check` seeded a legacy trip departing on a hard-coded date. Once
+  that date passed, the app correctly showed the gate-closed terminal state,
+  which deliberately suppresses the leave-by the check reads — so the gate
+  reported the app broken for doing exactly what it was built to do. The date
+  now rolls to the next Friday, keeping the weekday and hour `peak.ts` reads so
+  the 12:00 PM parity pin still means what it was measured at.
+- `zones.test.ts` compared Los Angeles with Vancouver using the current clock.
+  tzdata 2026e puts British Columbia on permanent daylight time, so that pair
+  agrees for roughly half the year. Both instants are pinned now.
+
+The shape is the one the porting notes below already name: a date calculation
+seeded with `new Date()` depends on when it ran. Tests are not exempt from it,
+and neither are gates.
 
 ---
 

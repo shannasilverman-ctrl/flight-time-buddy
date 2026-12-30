@@ -297,3 +297,94 @@ its own run, with the check kept visible in CI rather than suppressed.
 - No `vercel.json`. Vercel does not read `_headers`/`_redirects`, so supporting
   it means a hand-translated second copy of a CSP written in response to an
   outage. Documented as a knowing omission in README.md.
+
+---
+
+# Harness run 5 — landing run 4, five months later
+
+Run 4 sat unmerged from July to December. Merging `main` into it turned the
+suite red on code the branch never touched, which is the first thing the new
+CI ever did and exactly what it was added for.
+
+## What was actually wrong
+
+Two gates had rotted, both the same way, and both invisible because `main` had
+no CI to run them.
+
+**1. `zones.test.ts` — the unit suite.** Verified failing on pristine `main` by
+checking out `d35ce7c` alone and running it there, so this is not a merge
+artefact.
+
+    zonesAgree('America/Los_Angeles', 'America/Vancouver')
+
+let `at` default to `new Date()`. tzdata 2026e puts British Columbia on
+permanent daylight time:
+
+| instant | Los Angeles | Tijuana | Vancouver |
+| --- | --- | --- | --- |
+| 2026-07-15T18:00Z | 11:00 PDT | 11:00 PDT | 11:00 PDT |
+| 2026-12-30T18:00Z | 10:00 PST | 10:00 PST | **11:00 PDT** |
+
+Written in July it passed; it had been failing since the November fallback.
+`zones.ts` is correct — the test was telling the time. Both instants pinned,
+and Tijuana replaces Vancouver because it has followed US DST rules since 2010,
+so the assertion does not turn on BC's legislature or a runner's tzdata vintage.
+
+**2. `single-flow-check` criterion 3 — the browser gate.** Also confirmed on
+pristine `main`. The seeded legacy trip departed on a hard-coded 2026-08-14,
+two weeks out when written and four months past by December. The app therefore
+showed the gate-closed terminal state — and that state suppresses the leave-by
+subline the check scrapes, which is **run 1's own criteria 1 and 2**. One
+harness run's fix broke a later run's gate, on a timer, and the gate reported
+the app broken for doing the thing it had been fixed to do.
+
+Diagnosed by observation rather than inference: seeded the trip, opened it, and
+read the page. The entry was visible, the click worked, there were no page
+errors, times rendered as "All times in PDT, local to Seattle" — the trip opens
+perfectly. Re-probed with a future Friday and the subline returned at exactly
+`12:00 PM`, the original pin, across the PDT→PST boundary. Not a product
+defect. Users' saved trips are fine.
+
+The date now rolls to the next Friday. Weekday and hour are preserved because
+`peak.ts` reads both.
+
+## Evidence
+
+| Gate | Before | After |
+| --- | --- | --- |
+| lint | clean | clean |
+| typecheck | clean | clean |
+| tests | **267/268**, zones failing | 268/268 |
+| build | ok | ok (1,155 URLs) |
+| flow-check | 5/5 | 5/5 |
+| terminal-state-check | 8/8 | 8/8 |
+| single-flow-check | **3/4** | 4/4 |
+| audit-batch2-check | 9/9 | 9/9 |
+
+Mutation tested, because two gates that had quietly stopped testing anything is
+the whole subject of this run:
+
+- `zonesAgree` forced to `true` fails the "genuinely differs" case; forced to
+  name-equality fails the "same clock" case; reverted returns 11/11.
+- criterion 3 with `travelMinutes` 30 → 90 drops the suite to 3/4; unmutated it
+  is 4/4. It still asserts parity, not merely that the trip opens.
+
+CI's own verdict on the merged tree: `gates` green on a GitHub runner, which
+independently confirms the zones fix against a different tzdata vintage than
+the container that wrote it. `browser evidence (WebKit)` reproduced criterion 3
+exactly — `shown=undefined` — before the fix.
+
+## Removed
+
+`continue-on-error` on the audit-batch2 step. It was added in run 4 for
+criterion 3 of that suite ("risk row and dotplot agree"), which failed then at
+1-in-14 (7.1%) against 19/20 (5.0%). `main`'s timezone work moved the bucket
+and it now reads 1-in-22 (4.5%) against 19/20 — 9% apart, inside tolerance,
+passing. The exemption went with the failure. A suppression that outlives its
+cause is a hole in the gate, and this one would have sat there silently.
+
+## Knowingly left undone
+
+- The remaining `new Date()` seeds elsewhere in `scripts/` were not audited.
+  Two were found by being failed, not by being looked for; a deliberate sweep
+  is its own run.
