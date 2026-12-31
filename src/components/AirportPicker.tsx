@@ -104,7 +104,7 @@ export function AirportPicker({
       <input
         type="text"
         className="field"
-        placeholder="Search by code or city — e.g. SFO"
+        placeholder="Search by code or city, e.g. SFO"
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);

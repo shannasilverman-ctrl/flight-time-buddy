@@ -75,7 +75,7 @@ export function countdownFor(leaveBy: Date, now: Date): CountdownState {
  *
  * The minute number is the thing a traveller re-reads on every glance, so
  * it is the only part the UI slides in when it changes (`.animate-digit-in`
- * in TimelineView, keyed on `minutesText` so React only replays the
+ * in PlanCard, keyed on `minutesText` so React only replays the
  * animation when the value itself changes, not on every tick). Everything
  * else — the hour prefix, the "m"/"s" units, and critically the seconds —
  * stays plain interpolated text with no animation class attached. Seconds in

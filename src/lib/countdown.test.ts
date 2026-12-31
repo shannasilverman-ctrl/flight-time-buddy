@@ -70,7 +70,7 @@ describe('formatCountdown', () => {
 });
 
 describe('formatCountdownParts', () => {
-  // The parts exist so TimelineView can animate only the minute digit
+  // The parts exist so PlanCard can animate only the minute digit
   // (.animate-digit-in) and never the seconds. That split must never change
   // what's actually on screen — concatenating the parts back together has
   // to reproduce formatCountdown's own string exactly, for every shape it

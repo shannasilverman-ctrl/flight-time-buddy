@@ -52,7 +52,7 @@ remembered.
 | --- | --- | --- |
 | Lint | `npm run lint` | `--max-warnings 0`; a warning fails the build |
 | Types | `npx tsc --noEmit` | |
-| Tests | `npm test` | 248 tests |
+| Tests | `npm test` | 268 tests |
 | Build | `npm run build` | Also exercises the 1,155-page prerender |
 
 ### Browser evidence
@@ -65,29 +65,18 @@ script at it:
 ```bash
 npm run build
 npx vite preview --port 5299 --strictPort &
-node scripts/flow-check.mjs           http://localhost:5299
-node scripts/terminal-state-check.mjs http://localhost:5299
-node scripts/single-flow-check.mjs    http://localhost:5299
-node scripts/audit-batch2-check.mjs   http://localhost:5299
+node scripts/app-check.mjs http://localhost:5299
 ```
 
-All four suites pass, and CI runs them on every push. Two things in here rotted
-once and were fixed by making them independent of the calendar rather than by
-re-pinning them:
+`app-check` walks the whole single-screen app: the answer appearing with no
+submit step, the cushion control, a setting changing the plan and its own
+summary, the sticky answer bar on a phone, save and reopen, the gate-closed
+state, a legacy saved trip, the desktop two-column layout and the airport deep
+link. CI runs it on every push.
 
-- `single-flow-check` seeded a legacy trip departing on a hard-coded date. Once
-  that date passed, the app correctly showed the gate-closed terminal state,
-  which deliberately suppresses the leave-by the check reads — so the gate
-  reported the app broken for doing exactly what it was built to do. The date
-  now rolls to the next Friday, keeping the weekday and hour `peak.ts` reads so
-  the 12:00 PM parity pin still means what it was measured at.
-- `zones.test.ts` compared Los Angeles with Vancouver using the current clock.
-  tzdata 2026e puts British Columbia on permanent daylight time, so that pair
-  agrees for roughly half the year. Both instants are pinned now.
-
-The shape is the one the porting notes below already name: a date calculation
-seeded with `new Date()` depends on when it ran. Tests are not exempt from it,
-and neither are gates.
+Every date in it is derived from the clock at run time. A check seeded with a
+fixed date passes until that date goes by and then fails for the wrong reason,
+which has happened here before.
 
 ---
 
@@ -150,38 +139,51 @@ works — it just won't cache for offline use.
 
 ---
 
+## How the app works
+
+One screen, no submit button. Enter the date and departure time and the
+workback plan appears. Every change after that recalculates it immediately.
+
+- **Your flight.** Date, departure time, and an optional airport. A pasted
+  confirmation email fills all three.
+- **The plan.** The leave-home time, a four-step cushion control, and the
+  workback from your front door to departure, with the airline's bag-drop and
+  gate deadlines flagged on the step they apply to.
+- **Your trip.** Six lines (getting there, bags, security, kids, accessibility,
+  flight details). Each line states the value the plan is using and opens to
+  change it.
+
+On a phone the answer follows you in a bar at the bottom while you edit
+settings. On a desktop the flight and settings sit on the left and the plan
+stays on the right.
+
 ## How the estimate works
 
-Both modes walk **backwards** from the scheduled departure time. Each leg is
-scaled by a padding multiplier, then subtracted in turn.
-
-### Quick mode
-
-Five steps, one dial:
+The engine walks **backwards** from the scheduled departure time:
 
 ```
 departure
-  − boarding (30 min)
-  − walk to gate      (airport-specific)
-  − security          (airport-specific)
-  − arrive & orient   (10 min)
-  − travel to airport (your input)
+  - boarding          (airline-specific)
+  - walk to gate      (airport-specific)
+  - security          (airport-specific, peak-hour aware)
+  - bag drop          (only with checked bags)
+  - arrive and orient
+  - parking, ride wait (when they apply)
+  - travel to airport (your input)
 = leave by
 ```
 
-Everything except travel time is scaled by the buffer dial (0.6× at "Cutting it
-close" through 1.75× at "Maximum buffer").
-
-### Detailed mode
-
-The full model. On top of the above it accounts for checked bags and their
-count, oversized items, international departures, PreCheck / Global Entry /
-CLEAR, how well you know the airport, kids and their ages, strollers, wheelchair
-assistance, service animals, parking, and transport method — all scaled by a
-travel-style multiplier and a mobility-pace multiplier.
+It accounts for checked bags and their count, oversized items, international
+departures, PreCheck / Global Entry / CLEAR, how well you know the airport, kids
+and their ages, strollers, wheelchair assistance, service animals, parking, and
+transport method, all scaled by the cushion setting and a mobility-pace
+multiplier.
 
 Security time has a hard floor of 10 minutes before multipliers, so stacking
 every trusted-traveller perk can never produce an unrealistic number.
+
+Trips saved by the retired Quick mode still open on the engine that produced
+them (`estimateQuick`), unchanged to the minute, until the traveller edits one.
 
 ### Airport tuning
 
@@ -209,8 +211,12 @@ src/
     share.ts           Web Share API with clipboard fallback
     storage.ts         localStorage trips and preferences
     export.test.ts     Tests for calendar, share text, trip partitioning
-  components/          UI
-  App.tsx              View state and wiring
+  components/
+    PlanCard.tsx       The answer, the cushion control and the workback plan
+    TripSettings.tsx   The six trip lines, each recalculating the plan live
+    SettingRow.tsx     One collapsible settings line
+    ...                Airport picker, email paste, flight lookup, saved trips
+  App.tsx              The single screen: flight card, plan, settings
 ```
 
 The engine is deliberately isolated: it takes plain data and returns plain data.

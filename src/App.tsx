@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Sun, Moon, ArrowLeft } from 'lucide-react';
+import { Bookmark, Sun, Moon, ArrowLeft, ArrowUp, RotateCcw } from 'lucide-react';
 import {
   estimateQuick,
   estimateDetailed,
   makeDefaultQuickInput,
   makeDefaultDetailedInput,
-  getAirportProfile,
   type QuickInput,
   type DetailedInput,
   type TimelineResult,
+  type TravelStyle,
 } from '@/lib/engine';
 import {
   loadTrips,
@@ -20,22 +20,22 @@ import {
   rememberKnownAirport,
   type SavedTrip,
 } from '@/lib/storage';
-import { DetailedPlanner } from '@/components/Planner';
-import {
-  applyVibe,
-  getVibe,
-  vibeForBufferLevel,
-  vibeForTravelStyle,
-  type VibeId,
-} from '@/lib/vibes';
-import { consumeShare, clearShareUrl } from '@/lib/shareTarget';
+import { getVibe, vibeForBufferLevel, vibeForTravelStyle, type VibeId } from '@/lib/vibes';
+import { consumeShare, clearShareUrl, type SharedPayload } from '@/lib/shareTarget';
 import { urgencyFor, urgencyCopy } from '@/lib/engine/urgency';
-import { displayLeaveBy } from '@/lib/engine/risk';
-import { TimelineView } from '@/components/TimelineView';
+import { applyNudge, displayLeaveBy } from '@/lib/engine/risk';
+import { formatClock } from '@/lib/ics';
+import { AirportPicker } from '@/components/AirportPicker';
+import { ItineraryPaste } from '@/components/ItineraryPaste';
+import { GmailImport } from '@/components/GmailImport';
+import { PlanCard, PlanEmpty } from '@/components/PlanCard';
+import { TripSettings } from '@/components/TripSettings';
 import { SavedTrips } from '@/components/SavedTrips';
+import { Field } from '@/components/ui';
+import type { ParsedItinerary } from '@/lib/itinerary';
 import { cn } from '@/lib/cn';
 
-type View = 'plan' | 'result' | 'trips';
+type View = 'plan' | 'trips';
 type Theme = 'light' | 'dark' | 'system';
 
 function resolveTheme(theme: Theme): 'light' | 'dark' {
@@ -46,113 +46,128 @@ function resolveTheme(theme: Theme): 'light' | 'dark' {
     : 'light';
 }
 
+/**
+ * A confirmation email shared in from another app, read exactly once.
+ *
+ * Cached at module level so React's development double-invocation cannot read
+ * an address bar the first pass already cleared. The payload is stripped from
+ * the URL straight away: it carries a booking reference and a passenger name.
+ */
+let sharedOnce: SharedPayload | null | undefined;
+function takeShare(): SharedPayload | null {
+  if (sharedOnce === undefined) {
+    sharedOnce = consumeShare(window.location.pathname, window.location.search) ?? null;
+    if (sharedOnce) clearShareUrl();
+  }
+  return sharedOnce;
+}
+
+/** `/?airport=SEA`, the link every prerendered airport page carries. */
+function airportFromUrl(): string | null {
+  const raw = new URLSearchParams(window.location.search).get('airport');
+  return raw && /^[A-Za-z]{3}$/.test(raw) ? raw.toUpperCase() : null;
+}
+
+function mergeParsed(d: DetailedInput, p: ParsedItinerary): DetailedInput {
+  return {
+    ...d,
+    flightInfo: {
+      ...d.flightInfo,
+      flightNumber: p.flightNumber ?? d.flightInfo.flightNumber,
+      departureDate: p.departureDate ?? d.flightInfo.departureDate,
+      departureTime: p.departureTime ?? d.flightInfo.departureTime,
+      originAirportIata: p.originAirportIata ?? d.flightInfo.originAirportIata,
+    },
+  };
+}
+
+function initialInput(): DetailedInput {
+  const prefs = loadPreferences();
+  const base = makeDefaultDetailedInput();
+  const vibeId = (prefs.vibe as VibeId | undefined) ?? vibeForBufferLevel(prefs.bufferLevel);
+  const iata = airportFromUrl() ?? prefs.originAirportIata;
+
+  const seeded: DetailedInput = {
+    ...base,
+    flightInfo: { ...base.flightInfo, originAirportIata: iata },
+    travelPreferences: {
+      hasPreCheck: prefs.hasPreCheck,
+      hasGlobalEntry: prefs.hasGlobalEntry,
+      hasClearPass: prefs.hasClearPass,
+    },
+    transportInfo: { ...base.transportInfo, estimatedTravelTime: prefs.travelMinutes },
+    /*
+     * Traits of the traveller are remembered. Facts of one trip (date, time,
+     * bags, headcount) never are.
+     */
+    tripDetails: {
+      ...base.tripDetails,
+      travelStyle: getVibe(vibeId).travelStyle,
+      accessibilityNeeds: prefs.accessibility ?? base.tripDetails.accessibilityNeeds,
+      travelingWithKids: prefs.hasKids,
+      numberOfKids: prefs.hasKids
+        ? Math.max(1, base.tripDetails.numberOfKids)
+        : base.tripDetails.numberOfKids,
+      kidsAges: prefs.kidsAges ?? base.tripDetails.kidsAges,
+      airportFamiliarity: familiarityForKnownAirport(
+        base.tripDetails.airportFamiliarity,
+        iata,
+        prefs.knownAirports,
+      ),
+    },
+  };
+
+  const shared = takeShare();
+  return shared?.usable ? mergeParsed(seeded, shared.parsed) : seeded;
+}
+
 export default function App() {
-  const prefs = useMemo(() => loadPreferences(), []);
-
-  const [theme, setTheme] = useState<Theme>(prefs.theme);
+  const [theme, setTheme] = useState<Theme>(() => loadPreferences().theme);
   const [view, setView] = useState<View>('plan');
+  const [input, setInput] = useState<DetailedInput>(initialInput);
   /**
-   * Seeded from storage, not hardcoded.
+   * A legacy "quick" saved trip, kept on the engine that produced it.
    *
-   * bufferLevel was persisted while the vibe was not, so a traveller who chose
-   * "Lounge and unwind" came back to a plan still computed at that buffer
-   * while the card highlighted read "Just get me there on time". The UI was
-   * describing a choice the engine was not using.
-   *
-   * For prefs saved before vibes existed there is no stored vibe, so it is
-   * derived from the buffer — which preserves their existing leave-by time
-   * rather than silently resetting cautious travellers to standard.
+   * Its buffer levels do not all map onto today's cushion settings, and a
+   * forced conversion could move the leave-by LATER, the direction that costs
+   * a flight. So it is shown exactly as saved until the traveller edits
+   * something, at which point the current model takes over with the new time
+   * on screen.
    */
-  const [vibe, setVibe] = useState<VibeId>(
-    () => (prefs.vibe as VibeId | undefined) ?? vibeForBufferLevel(prefs.bufferLevel),
-  );
-
-  const [detailed, setDetailed] = useState<DetailedInput>(() => {
-    const base = makeDefaultDetailedInput();
-    return {
-      ...base,
-      flightInfo: { ...base.flightInfo, originAirportIata: prefs.originAirportIata },
-      travelPreferences: {
-        hasPreCheck: prefs.hasPreCheck,
-        hasGlobalEntry: prefs.hasGlobalEntry,
-        hasClearPass: prefs.hasClearPass,
-      },
-      transportInfo: { ...base.transportInfo, estimatedTravelTime: prefs.travelMinutes },
-      /**
-       * Accessibility needs and "usually flies with kids" are traits of the
-       * traveller, not this trip — seeded once here so they aren't re-typed
-       * on every visit. Headcount, ages of the specific kids on THIS trip, and
-       * airport familiarity for an airport we haven't seen before all stay at
-       * their ordinary defaults; only a previously-declared "frequent" airport
-       * gets pre-filled, and only until the traveller says otherwise.
-       */
-      tripDetails: {
-        ...base.tripDetails,
-        accessibilityNeeds: prefs.accessibility ?? base.tripDetails.accessibilityNeeds,
-        travelingWithKids: prefs.hasKids,
-        numberOfKids: prefs.hasKids
-          ? Math.max(1, base.tripDetails.numberOfKids)
-          : base.tripDetails.numberOfKids,
-        kidsAges: prefs.kidsAges ?? base.tripDetails.kidsAges,
-        airportFamiliarity: familiarityForKnownAirport(
-          base.tripDetails.airportFamiliarity,
-          prefs.originAirportIata,
-          prefs.knownAirports,
-        ),
-      },
-    };
-  });
-
-  const mainRef = useRef<HTMLElement>(null);
-  const [announcement, setAnnouncement] = useState('');
-  const [result, setResult] = useState<TimelineResult | null>(null);
-  const [resultFlightNumber, setResultFlightNumber] = useState<string>('');
+  const [legacyQuick, setLegacyQuick] = useState<QuickInput | null>(null);
+  const [nudgeMinutes, setNudgeMinutes] = useState(0);
   const [trips, setTrips] = useState<SavedTrip[]>(() => loadTrips());
   const [savedThis, setSavedThis] = useState(false);
+  const [notice, setNotice] = useState<string | null>(() => {
+    const shared = takeShare();
+    if (!shared) return null;
+    return shared.usable
+      ? 'We filled in your flight from the email you shared.'
+      : 'We could not find a flight in what you shared. Fill in the fields below instead.';
+  });
 
-  /**
-   * A confirmation email shared in from Gmail (or anywhere else).
-   *
-   * Runs once on mount. The payload is stripped from the address bar
-   * immediately afterwards — a confirmation email carries a booking reference
-   * and a passenger name, and leaving that in the URL puts it in history.
-   */
-  useEffect(() => {
-    const shared = consumeShare(window.location.pathname, window.location.search);
-    if (!shared) return;
-    clearShareUrl();
+  const heroRef = useRef<HTMLDivElement>(null);
+  const planRef = useRef<HTMLDivElement>(null);
+  const [heroVisible, setHeroVisible] = useState(true);
 
-    if (!shared.usable) {
-      // Reading the address bar and draining it into component state is the
-      // "synchronise with an external system" case effects exist for — the URL
-      // is the external system, and it is consumed exactly once on mount. There
-      // is no render loop to cascade: clearShareUrl() above has already removed
-      // the payload, so a re-run would find nothing and return at the guard.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setAnnouncement(
-        "We couldn't find a flight in what you shared. Fill in the fields below instead.",
-      );
-      return;
-    }
-
-    const p = shared.parsed;
-    setDetailed((d) => ({
-      ...d,
-      flightInfo: {
-        ...d.flightInfo,
-        flightNumber: p.flightNumber ?? d.flightInfo.flightNumber,
-        departureDate: p.departureDate ?? d.flightInfo.departureDate,
-        departureTime: p.departureTime ?? d.flightInfo.departureTime,
-        originAirportIata: p.originAirportIata ?? d.flightInfo.originAirportIata,
-      },
-    }));
-    setAnnouncement('We filled in your flight from the email you shared.');
+  /** Every edit goes through here, so nothing can leave stale state behind. */
+  const update = useCallback((next: DetailedInput) => {
+    setInput(next);
+    setLegacyQuick(null);
+    setNudgeMinutes(0);
+    setSavedThis(false);
+    setNotice(null);
   }, []);
-  // ±10 min manual adjustment on top of the computed plan. Reset on every
-  // fresh estimate; restored per trip when reopening a saved one.
-  const [nudgeMinutes, setNudgeMinutes] = useState(0);
 
-  // --- theme --------------------------------------------------------------
+  const { flightInfo, tripDetails } = input;
+  const hasFlight = Boolean(flightInfo.departureDate && flightInfo.departureTime);
+
+  const result: TimelineResult | null = useMemo(() => {
+    if (!hasFlight) return null;
+    return legacyQuick ? estimateQuick(legacyQuick) : estimateDetailed(input);
+  }, [hasFlight, legacyQuick, input]);
+
+  // --- theme ----------------------------------------------------------------
   useEffect(() => {
     const applied = resolveTheme(theme);
     document.documentElement.classList.toggle('dark', applied === 'dark');
@@ -164,135 +179,101 @@ export default function App() {
   useEffect(() => {
     if (theme !== 'system') return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () =>
-      document.documentElement.classList.toggle('dark', mq.matches);
+    const onChange = () => document.documentElement.classList.toggle('dark', mq.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, [theme]);
 
-  const cycleTheme = () => {
-    const next: Theme = resolveTheme(theme) === 'dark' ? 'light' : 'dark';
+  const isDark = resolveTheme(theme) === 'dark';
+  const toggleTheme = () => {
+    const next: Theme = isDark ? 'light' : 'dark';
     setTheme(next);
     savePreferences({ theme: next });
   };
 
-  // --- validity -----------------------------------------------------------
-  const detailedValid = Boolean(
-    detailed.flightInfo.departureDate && detailed.flightInfo.departureTime,
-  );
-
-  // --- actions ------------------------------------------------------------
-
-  /**
-   * Move focus to the result and say what happened.
-   *
-   * Submitting previously swapped the whole view and scrolled, leaving
-   * document.activeElement on <body> — keyboard users lost their place and
-   * screen-reader users were told nothing at all.
-   */
-  const focusResult = useCallback((r: TimelineResult) => {
-    /*
-     * The announcement has to agree with the screen.
-     *
-     * "Your plan is ready. Leave by 12:17." was announced even when the gate
-     * had already closed, directly above a heading reading "This flight has
-     * gone". A sighted user sees the contradiction and trusts the heading; a
-     * screen-reader user hears only this line and is told to leave for a
-     * flight that no longer exists.
-     */
-    const closed = urgencyCopy(urgencyFor(r, new Date()));
-    setAnnouncement(
-      Number.isNaN(r.leaveBy.getTime())
-        ? 'That date and time could not be read. Check your entry.'
-        : closed
-          ? `${closed.title}. ${closed.detail}`
-          : /* The announced time must be the DISPLAYED one. Announcing the
-               unrounded value told screen-reader users a leave-by up to four
-               minutes later than the screen showed — the group least able to
-               cross-check it against the visible number. */
-            `Your plan is ready. Leave by ${displayLeaveBy(r).at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`,
-    );
-    window.scrollTo({ top: 0 });
-    requestAnimationFrame(() => mainRef.current?.focus());
-  }, []);
-
-
-
-  const runDetailed = useCallback(() => {
-    const r = estimateDetailed(detailed);
-    setResult(r);
-    setResultFlightNumber(detailed.flightInfo.flightNumber);
-    setSavedThis(false);
-    setNudgeMinutes(0);
-    setView('result');
-    focusResult(r);
+  // --- remember the traveller, not the trip ----------------------------------
+  useEffect(() => {
+    if (!hasFlight || legacyQuick) return;
+    const vibeId = vibeForTravelStyle(input.tripDetails.travelStyle);
     savePreferences({
-      originAirportIata: detailed.flightInfo.originAirportIata ?? '',
-      travelMinutes: detailed.transportInfo.estimatedTravelTime,
-      hasPreCheck: detailed.travelPreferences.hasPreCheck,
-      hasGlobalEntry: detailed.travelPreferences.hasGlobalEntry,
-      hasClearPass: detailed.travelPreferences.hasClearPass,
-      accessibility: detailed.tripDetails.accessibilityNeeds,
-      hasKids: detailed.tripDetails.travelingWithKids,
-      kidsAges: detailed.tripDetails.kidsAges,
+      originAirportIata: input.flightInfo.originAirportIata ?? '',
+      travelMinutes: input.transportInfo.estimatedTravelTime,
+      hasPreCheck: input.travelPreferences.hasPreCheck,
+      hasGlobalEntry: input.travelPreferences.hasGlobalEntry,
+      hasClearPass: input.travelPreferences.hasClearPass,
+      accessibility: input.tripDetails.accessibilityNeeds,
+      hasKids: input.tripDetails.travelingWithKids,
+      kidsAges: input.tripDetails.kidsAges,
+      vibe: vibeId,
+      bufferLevel: getVibe(vibeId).bufferLevel,
       knownAirports: rememberKnownAirport(
         loadPreferences().knownAirports,
-        detailed.flightInfo.originAirportIata,
-        detailed.tripDetails.airportFamiliarity,
+        input.flightInfo.originAirportIata,
+        input.tripDetails.airportFamiliarity,
       ),
     });
-  }, [detailed, focusResult]);
+  }, [hasFlight, legacyQuick, input]);
 
+  // --- keep the answer in sight while settings are edited (small screens) ----
+  const showPlan = view === 'plan' && result !== null;
+  useEffect(() => {
+    const el = heroRef.current;
+    if (!showPlan || !el || !('IntersectionObserver' in window)) return;
+    const io = new IntersectionObserver(([entry]) => setHeroVisible(entry.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [showPlan]);
+
+  // --- what the plan says, in one line ---------------------------------------
+  const headline = useMemo(() => {
+    if (!result || !result.steps.length || Number.isNaN(result.leaveBy.getTime())) return null;
+    const plan = applyNudge(result, nudgeMinutes);
+    const closed = urgencyCopy(urgencyFor(plan, new Date()));
+    if (closed) return { label: closed.eyebrow, value: closed.title, closed: true };
+    return {
+      label: 'Leave home by',
+      value: formatClock(displayLeaveBy(plan).at, plan.timeZone),
+      closed: false,
+    };
+  }, [result, nudgeMinutes]);
+
+  // --- actions ---------------------------------------------------------------
   const handleSave = useCallback(() => {
     if (!result) return;
     const iata = result.airport?.iata ?? null;
+    const flightNumber = legacyQuick ? '' : input.flightInfo.flightNumber;
     const dateLabel = result.departsAt.toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
     });
-    const title = resultFlightNumber
-      ? `${resultFlightNumber} · ${dateLabel}`
-      : iata
-        ? `${iata} · ${dateLabel}`
-        : `Trip on ${dateLabel}`;
-
     const record = saveTrip({
-      title,
-      mode: 'detailed',
+      title: flightNumber
+        ? `${flightNumber} · ${dateLabel}`
+        : iata
+          ? `${iata} · ${dateLabel}`
+          : `Trip on ${dateLabel}`,
+      mode: legacyQuick ? 'quick' : 'detailed',
       departsAt: result.departsAt.toISOString(),
       leaveBy: result.leaveBy.toISOString(),
-      flightNumber: resultFlightNumber || null,
+      flightNumber: flightNumber || null,
       originAirportIata: iata,
-      input: detailed,
+      input: legacyQuick ?? input,
       nudgeMinutes,
     });
-
     if (record) {
       setTrips(loadTrips());
       setSavedThis(true);
     }
-  }, [result, resultFlightNumber, detailed, nudgeMinutes]);
+  }, [result, legacyQuick, input, nudgeMinutes]);
 
   const openTrip = useCallback((trip: SavedTrip) => {
-    let opened: TimelineResult;
     if (trip.mode === 'quick') {
-      /*
-       * Legacy quick trips keep their EXACT saved plan.
-       *
-       * The buffer levels (0.6x-1.75x) do not all map onto travel styles
-       * (0.75x-1.5x): converting a buffer-6 trip to ultra_conservative would
-       * move its leave-by LATER — the direction that costs a flight. So the
-       * result is still computed with estimateQuick, unchanged to the minute,
-       * while the single form is seeded with the nearest mapping for any
-       * future edit. Editing and resubmitting moves the trip onto the unified
-       * path deliberately, with the new number on screen.
-       */
       const q = { ...makeDefaultQuickInput(), ...(trip.input as QuickInput) };
-      const vibeId = vibeForBufferLevel(q.bufferLevel);
-      setDetailed((d) => ({
+      setInput((d) => ({
         ...d,
         flightInfo: {
           ...d.flightInfo,
+          flightNumber: '',
           departureDate: q.departureDate,
           departureTime: q.departureTime,
           originAirportIata: q.originAirportIata ?? d.flightInfo.originAirportIata,
@@ -304,67 +285,68 @@ export default function App() {
         },
         tripDetails: {
           ...d.tripDetails,
-          /*
-           * Explicit both ways. Setting bagType only when bags were checked
-           * left the form's current value in place otherwise — so a bagless
-           * legacy trip opened while the form held "2 checked bags" showed an
-           * assumptions row claiming bags the estimateQuick plan never priced.
-           */
           bagType: q.hasCheckedBags ? 'checked' : 'carry_on_only',
           numberOfBags: q.hasCheckedBags ? Math.max(1, d.tripDetails.numberOfBags) : 0,
-          travelStyle: getVibe(vibeId).travelStyle,
+          isInternational: q.isInternational ?? false,
+          travelStyle: getVibe(vibeForBufferLevel(q.bufferLevel)).travelStyle,
         },
       }));
-      setVibe(vibeId);
-      opened = estimateQuick(q);
-      setResult(opened);
-      setResultFlightNumber('');
+      setLegacyQuick(q);
     } else {
+      // Merged over current state field by field, so a trip saved before a
+      // field existed still loads instead of crashing on a missing object.
       const saved = trip.input as DetailedInput;
-      const input: DetailedInput = {
-        ...detailed,
+      setInput((d) => ({
+        ...d,
         ...saved,
-        flightInfo: { ...detailed.flightInfo, ...saved.flightInfo },
-        travelPreferences: { ...detailed.travelPreferences, ...saved.travelPreferences },
-        transportInfo: { ...detailed.transportInfo, ...saved.transportInfo },
+        flightInfo: { ...d.flightInfo, ...saved.flightInfo },
+        travelPreferences: { ...d.travelPreferences, ...saved.travelPreferences },
+        transportInfo: { ...d.transportInfo, ...saved.transportInfo },
         tripDetails: {
-          ...detailed.tripDetails,
+          ...d.tripDetails,
           ...saved.tripDetails,
           accessibilityNeeds: {
-            ...detailed.tripDetails.accessibilityNeeds,
+            ...d.tripDetails.accessibilityNeeds,
             ...saved.tripDetails?.accessibilityNeeds,
           },
         },
-      };
-      setDetailed(input);
-      setVibe(vibeForTravelStyle(input.tripDetails.travelStyle));
-      opened = estimateDetailed(input);
-      setResult(opened);
-      setResultFlightNumber(input.flightInfo.flightNumber);
+      }));
+      setLegacyQuick(null);
     }
     setNudgeMinutes(trip.nudgeMinutes ?? 0);
     setSavedThis(true);
-    setView('result');
-    /*
-     * Announce, like submit does — from the result each branch ALREADY
-     * computed. The first cut recomputed from trip.input RAW, bypassing the
-     * defensive merge above, so an old-schema detailed trip (saved before
-     * accessibilityNeeds existed) threw "Cannot read properties of undefined
-     * (reading 'mobilityPace')" — the precise crash the merge exists to
-     * prevent, reintroduced by the fix for a different bug. Reproduced in a
-     * seam test before this change.
-     */
-    focusResult(opened);
-  }, [detailed, focusResult]);
+    setNotice(null);
+    setView('plan');
+    window.scrollTo({ top: 0 });
+  }, []);
 
   const handleDelete = useCallback((id: string) => {
     deleteTrip(id);
     setTrips(loadTrips());
   }, []);
 
-  const airportName = getAirportProfile(detailed.flightInfo.originAirportIata)?.city;
+  const startOver = () => {
+    const fresh = makeDefaultDetailedInput();
+    update({
+      ...input,
+      flightInfo: {
+        ...fresh.flightInfo,
+        originAirportIata: flightInfo.originAirportIata,
+      },
+      tripDetails: {
+        ...tripDetails,
+        numberOfBags: fresh.tripDetails.numberOfBags,
+        bagType: fresh.tripDetails.bagType,
+        hasOversizedBags: false,
+        isInternational: false,
+      },
+    });
+  };
 
-  const isDark = resolveTheme(theme) === 'dark';
+  const setFlight = (patch: Partial<typeof flightInfo>) =>
+    update({ ...input, flightInfo: { ...flightInfo, ...patch } });
+
+  const onParsed = (p: ParsedItinerary) => update(mergeParsed(input, p));
 
   return (
     <div className="min-h-dvh bg-background">
@@ -373,59 +355,42 @@ export default function App() {
       </a>
 
       <header className="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur">
-        <div className="mx-auto flex max-w-app items-center gap-2 px-4 py-3">
-          {view === 'result' ? (
+        <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2.5">
+          {view === 'trips' ? (
             <button
               type="button"
               onClick={() => setView('plan')}
               className="btn-quiet h-11 w-11 !px-0"
-              aria-label="Back to planner"
+              aria-label="Back to your plan"
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
           ) : (
-            // The real mark, not a stock plane glyph. The app previously
-            // shipped a clock favicon AND a lucide Plane in the header —
-            // two different clichés for one product.
-            <img
-              src="/logo.svg"
-              alt=""
-              width={44}
-              height={44}
-              className="h-11 w-11 shrink-0 rounded-xl"
-            />
+            <img src="/logo.svg" alt="" width={40} height={40} className="h-10 w-10 shrink-0 rounded-xl" />
           )}
-
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-sm font-bold text-foreground">
-              Flight Time Buddy
-            </h1>
+            <p className="truncate text-sm font-bold text-foreground">Flight Time Buddy</p>
             <p className="truncate text-xs text-muted-foreground">
-              {view === 'trips'
-                ? 'Saved on this device'
-                : airportName
-                  ? `Planning from ${airportName}`
-                  : 'Know when to leave'}
+              {view === 'trips' ? 'Saved on this device' : 'Know when to leave'}
             </p>
           </div>
-
           <button
             type="button"
             onClick={() => setView(view === 'trips' ? 'plan' : 'trips')}
-            className={cn('btn-quiet h-11 w-11 !px-0', view === 'trips' && 'text-primary')}
-            aria-label={view === 'trips' ? 'Back to planner' : 'Saved trips'}
+            className={cn('btn-quiet h-11 gap-1.5', view === 'trips' && 'text-primary')}
+            aria-label={view === 'trips' ? 'Back to your plan' : `Saved trips (${trips.length})`}
           >
             <Bookmark className="h-5 w-5" />
-            {trips.length > 0 && view !== 'trips' ? (
-              <span className="absolute ml-5 mt-[-1rem] flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-accent-foreground">
+            <span className="hidden text-sm sm:inline">Saved</span>
+            {trips.length > 0 ? (
+              <span className="tnum flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-accent-foreground">
                 {trips.length}
               </span>
             ) : null}
           </button>
-
           <button
             type="button"
-            onClick={cycleTheme}
+            onClick={toggleTheme}
             className="btn-quiet h-11 w-11 !px-0"
             aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
           >
@@ -434,107 +399,189 @@ export default function App() {
         </div>
       </header>
 
-      {/* Announce the view change; a silent swap leaves screen-reader users
-          with no idea the answer arrived. */}
+      {/* The answer changes live, so it is announced rather than left silent. */}
       <p className="sr-only" role="status" aria-live="polite">
-        {announcement}
+        {view === 'plan' && headline ? `${headline.label}: ${headline.value}.` : ''}
       </p>
 
       <main
         id="main"
-        ref={mainRef}
         tabIndex={-1}
-        className="mx-auto max-w-app px-4 pt-4 focus:outline-none"
+        className="mx-auto max-w-5xl px-4 pt-5 focus:outline-none"
         style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}
       >
-        {view === 'plan' ? (
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <h2 className="text-2xl font-bold tracking-tight text-foreground">
+        {view === 'trips' ? (
+          <div className="mx-auto max-w-app">
+            <SavedTrips
+              trips={trips}
+              onOpen={openTrip}
+              onDelete={handleDelete}
+              onPlanNew={() => setView('plan')}
+            />
+          </div>
+        ) : (
+          <>
+            <div className="mx-auto mb-4 max-w-app lg:mx-0 lg:max-w-none">
+              <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
                 When should I leave?
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                Tell us your flight. We'll work backwards through security, bags, and
-                traffic to the minute you walk out the door.
+              </h1>
+              <p className="mt-1 hidden text-sm text-muted-foreground sm:block">
+                Enter your flight. Your plan is worked back from departure to your front door.
               </p>
             </div>
 
-            {/*
-              One form. The Quick/Detailed toggle asked the traveller to
-              predict how much precision they needed before seeing anything —
-              and the two modes returned byte-identical answers for the same
-              facts (measured: SEA/ATL/PDX x bags x transport, delta 0 min in
-              every case). The situational depth now lives in the folded
-              panels, which open only when they apply.
-            */}
-            {(
-              <DetailedPlanner
-                vibe={vibe}
-                onVibe={(id) => {
-                  setVibe(id);
-                  setDetailed((d) => applyVibe(d, id));
-                  savePreferences({ vibe: id, bufferLevel: getVibe(id).bufferLevel });
-                }}
-                value={detailed}
-                onChange={setDetailed}
-                onSubmit={runDetailed}
-                canSubmit={detailedValid}
-                knownAirports={prefs.knownAirports}
-              />
-            )}
-          </div>
-        ) : null}
+            <div className="mx-auto grid max-w-app gap-5 lg:mx-0 lg:max-w-none lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start">
+              {/* ------------------------------------------------ flight */}
+              <section className="card space-y-3.5 p-5 lg:col-start-1" aria-labelledby="ftb-flight-title">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 id="ftb-flight-title" className="text-base font-semibold text-foreground">
+                    Your flight
+                  </h2>
+                  {flightInfo.departureTime ? (
+                    <button
+                      type="button"
+                      onClick={startOver}
+                      className="btn-quiet -my-2 -mr-2 gap-1.5 text-xs"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Start over
+                    </button>
+                  ) : null}
+                </div>
 
-        {view === 'result' && result ? (
-          <TimelineView
-            result={result}
-            flightNumber={resultFlightNumber || undefined}
-            onEdit={() => setView('plan')}
-            onSave={handleSave}
-            saved={savedThis}
-            nudgeMinutes={nudgeMinutes}
-            onNudgeChange={setNudgeMinutes}
-            assumptions={[
-              detailed.tripDetails.bagType === 'checked'
-                ? `${detailed.tripDetails.numberOfBags} checked bag${detailed.tripDetails.numberOfBags === 1 ? '' : 's'}`
-                : detailed.tripDetails.bagType === 'personal_item_only'
-                  ? 'personal item only'
-                  : 'carry-on only',
-              `${detailed.transportInfo.estimatedTravelTime} min drive`,
-              detailed.transportInfo.method === 'driving'
-                ? 'your own car'
-                : detailed.transportInfo.method === 'public'
-                  ? 'transit'
-                  : detailed.transportInfo.method === 'dropoff'
-                    ? 'getting a lift'
-                    : 'rideshare',
-              !detailed.travelPreferences.hasPreCheck && !detailed.travelPreferences.hasGlobalEntry
-                ? 'standard security'
-                : 'PreCheck',
-            ]}
-          />
-        ) : null}
+                {notice ? (
+                  <p className="rounded-lg bg-primary-soft px-3 py-2 text-sm font-medium text-foreground">
+                    {notice}
+                  </p>
+                ) : null}
 
-        {view === 'trips' ? (
-          <SavedTrips
-            trips={trips}
-            onOpen={openTrip}
-            onDelete={handleDelete}
-            onPlanNew={() => setView('plan')}
-          />
-        ) : null}
+                {/* Stacked below sm: native date and time inputs overlap side
+                    by side on iOS, where they render wider than their track. */}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Date" htmlFor="ftb-date">
+                    <input
+                      id="ftb-date"
+                      type="date"
+                      className="field w-full min-w-0"
+                      value={flightInfo.departureDate}
+                      onChange={(e) => setFlight({ departureDate: e.target.value })}
+                    />
+                  </Field>
+                  <Field
+                    label="Departure time"
+                    htmlFor="ftb-time"
+                    hint={flightInfo.departureTime ? undefined : 'The time on your ticket.'}
+                  >
+                    <input
+                      id="ftb-time"
+                      type="time"
+                      className="field tnum w-full min-w-0"
+                      value={flightInfo.departureTime}
+                      onChange={(e) => setFlight({ departureTime: e.target.value })}
+                    />
+                  </Field>
+                </div>
+
+                <Field label="Departure airport (optional)">
+                  <AirportPicker
+                    value={flightInfo.originAirportIata ?? ''}
+                    onChange={(v) =>
+                      update({
+                        ...input,
+                        flightInfo: { ...flightInfo, originAirportIata: v },
+                        tripDetails: {
+                          ...tripDetails,
+                          airportFamiliarity: familiarityForKnownAirport(
+                            tripDetails.airportFamiliarity,
+                            v,
+                            loadPreferences().knownAirports,
+                          ),
+                        },
+                      })
+                    }
+                  />
+                </Field>
+
+                <GmailImport onParsed={onParsed} />
+                <ItineraryPaste onParsed={onParsed} />
+              </section>
+
+              {/* -------------------------------------------------- plan */}
+              <div
+                ref={planRef}
+                className="scroll-mt-20 lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1"
+              >
+                {result ? (
+                  <PlanCard
+                    result={result}
+                    flightNumber={(legacyQuick ? '' : flightInfo.flightNumber) || undefined}
+                    cushion={tripDetails.travelStyle}
+                    onCushion={(style: TravelStyle) =>
+                      update({ ...input, tripDetails: { ...tripDetails, travelStyle: style } })
+                    }
+                    cushionLocked={legacyQuick !== null}
+                    nudgeMinutes={nudgeMinutes}
+                    onNudgeChange={(m) => {
+                      setNudgeMinutes(m);
+                      setSavedThis(false);
+                    }}
+                    onSave={handleSave}
+                    saved={savedThis}
+                    heroRef={heroRef}
+                  />
+                ) : (
+                  <PlanEmpty />
+                )}
+              </div>
+
+              {/* ---------------------------------------------- settings */}
+              <div className="lg:col-start-1">
+                <TripSettings value={input} onChange={update} />
+              </div>
+            </div>
+          </>
+        )}
       </main>
 
+      {/* Small screens: the answer follows you down the page while you edit. */}
+      {showPlan && headline && !heroVisible ? (
+        <div
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur lg:hidden"
+          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          <button
+            type="button"
+            onClick={() => planRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="mx-auto flex w-full max-w-app items-center justify-between gap-3 px-4 py-3 text-left"
+          >
+            <span className="min-w-0">
+              <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {headline.label}
+              </span>
+              <span
+                className={cn(
+                  'tnum block truncate text-xl font-bold',
+                  headline.closed ? 'text-danger' : 'text-primary',
+                )}
+              >
+                {headline.value}
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-sm font-semibold text-foreground">
+              View plan <ArrowUp className="h-4 w-4" />
+            </span>
+          </button>
+        </div>
+      ) : null}
+
       <footer
-        className="mx-auto max-w-app px-4 text-center"
-        style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
+        className="mx-auto max-w-5xl px-4 text-center"
+        style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}
       >
-        {/* Precise, because the flight lookup does make one outbound call.
-            "No data leaves this device" was simply false once that shipped. */}
-        <p className="text-xs text-muted-foreground">
-          Runs in your browser. No account, no tracking, no analytics. Your trips stay
-          on this device — the only network call is the optional flight lookup, and
-          only when you press the button.
+        <p className="mx-auto max-w-md text-xs text-muted-foreground">
+          Runs in your browser. No account, no tracking, no analytics. Your trips stay on
+          this device. The only network call is the optional flight lookup, and only when
+          you press the button.
         </p>
       </footer>
     </div>
