@@ -31,7 +31,7 @@ export function ItineraryPaste({ onParsed }: { onParsed: (p: ParsedItinerary) =>
         className="btn-ghost w-full"
       >
         <ClipboardPaste className="h-4 w-4" />
-        Paste a confirmation email instead
+        Paste a confirmation email
       </button>
     );
   }

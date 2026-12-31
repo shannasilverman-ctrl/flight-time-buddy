@@ -99,23 +99,8 @@ jobs:
           echo "preview server did not answer on :5299 within 60s" >&2
           exit 1
 
-      - name: Flow check
-        run: node scripts/flow-check.mjs http://localhost:5299
-
-      - name: Terminal-state check
-        run: node scripts/terminal-state-check.mjs http://localhost:5299
-
-      - name: Single-flow check
-        run: node scripts/single-flow-check.mjs http://localhost:5299
-
-      # All 9 criteria enforced. This step carried continue-on-error when the
-      # workflow was written, because criterion 3 ("risk row and dotplot
-      # agree") was then failing: the row read "about 1 in 14" (7.1%) against a
-      # plot showing 19 of 20 (5.0%).
-      #
-      # It passes now — 1-in-22 (4.5%) against 19/20 (5.0%), 9% apart and
-      # inside tolerance — because main's timezone work moved the bucket. The
-      # exemption went with it. A suppression that outlives the failure it was
-      # written for is just a hole in the gate.
-      - name: Audit batch-2 check
-        run: node scripts/audit-batch2-check.mjs http://localhost:5299
+      # One end-to-end pass over the single-screen app: live answer, cushion,
+      # settings, sticky bar, save and reopen, gate-closed state, legacy trips,
+      # desktop layout. Dates are derived at run time so it cannot rot.
+      - name: App check
+        run: node scripts/app-check.mjs http://localhost:5299

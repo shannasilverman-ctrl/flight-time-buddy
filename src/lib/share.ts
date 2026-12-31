@@ -24,7 +24,7 @@ function dotRow(makeCount: number): string {
  * being the whole thing.
  *
  * `risk` lets the caller pass the odds for the EXACT time being shared —
- * TimelineView shares a nudged, rounded leave-by, and its risk differs from
+ * PlanCard shares a nudged, rounded leave-by, and its risk differs from
  * `riskProfile(result).recommended`, which prices the un-nudged answer.
  * Omitting it (as the .ics/no-nudge callers do) falls back to that
  * recommended risk, which is correct exactly when there is no nudge.

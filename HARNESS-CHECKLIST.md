@@ -1,5 +1,12 @@
 # Harness run — remaining audit findings
 
+> **Note, 31 Dec 2026.** The interface was rebuilt as a single live screen
+> (`App.tsx`, `PlanCard.tsx`, `TripSettings.tsx`). Entries below that name
+> `Planner.tsx`, `TimelineView.tsx`, `VibePicker.tsx`, `Disclosure.tsx` or the
+> four old browser checks describe the retired screens and are kept as history.
+> The engine they refer to is unchanged. The one browser gate is now
+> `scripts/app-check.mjs`.
+
 Started from clean tree at `a60bfe5`. Git is the backup.
 
 ## Brackets (filled from the live state, not supplied)

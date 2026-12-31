@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "author": "Shanna Silverman",
   "description": "Know exactly when to leave for the airport. Standalone, self-hostable, no account required.",
   "scripts": {
     "dev": "vite",
