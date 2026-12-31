@@ -37,6 +37,14 @@ const toMinutes = (clock) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2]);
 };
 
+/** Enter a time the way a traveller does: hour, minute, then AM or PM. */
+async function setTime(page, hhmm) {
+  const [h, m] = hhmm.split(':').map(Number);
+  await page.selectOption('#ftb-time', String(h % 12 === 0 ? 12 : h % 12));
+  await page.selectOption('#ftb-time-minute', pad(m));
+  await page.getByRole('button', { name: h >= 12 ? 'PM' : 'AM', exact: true }).click();
+}
+
 const errors = [];
 async function open(viewport, path = '/') {
   const context = await browser.newContext({ viewport });
@@ -58,7 +66,10 @@ const planRows = (page) => page.locator('#ftb-plan-title').locator('xpath=ancest
     (await leaveBy(page).count()) === 0);
 
   await page.fill('#ftb-date', iso(nextFriday()));
-  await page.fill('#ftb-time', '14:30');
+  await page.selectOption('#ftb-time', '2');
+  check('an hour alone is not enough: AM or PM is never guessed', (await leaveBy(page).count()) === 0);
+  await page.selectOption('#ftb-time-minute', '30');
+  await page.getByRole('button', { name: 'PM', exact: true }).click();
   await leaveBy(page).waitFor();
   const standard = (await leaveBy(page).innerText()).trim();
   check('the answer appears with no submit button', /^\d{1,2}:\d{2}\s(AM|PM)$/.test(standard), standard);
@@ -126,7 +137,7 @@ const planRows = (page) => page.locator('#ftb-plan-title').locator('xpath=ancest
   const soon = new Date(Date.now() + 5 * 60000);
   if (soon.getDate() === new Date().getDate()) {
     await page.fill('#ftb-date', iso(soon));
-    await page.fill('#ftb-time', `${pad(soon.getHours())}:${pad(soon.getMinutes())}`);
+    await setTime(page, `${pad(soon.getHours())}:${pad(soon.getMinutes())}`);
     await page.getByText('Your workback plan').waitFor();
     check('gate-closed state replaces the leave time',
       (await leaveBy(page).count()) === 0 && (await page.getByText('This flight has gone').count()) >= 1);
@@ -169,7 +180,7 @@ const planRows = (page) => page.locator('#ftb-plan-title').locator('xpath=ancest
   const { context, page } = await open({ width: 1280, height: 900 }, '/?airport=SEA');
   check('airport page links preselect the airport', (await page.getByText(/Seattle/).count()) >= 1);
   await page.fill('#ftb-date', iso(nextFriday()));
-  await page.fill('#ftb-time', '14:30');
+  await setTime(page, '14:30');
   await leaveBy(page).waitFor();
   const flight = await page.locator('#ftb-flight-title').boundingBox();
   const plan = await page.locator('#ftb-plan-title').boundingBox();

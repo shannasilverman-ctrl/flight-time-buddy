@@ -29,8 +29,12 @@ const page = await context.newPage();
 await page.goto(url, { waitUntil: 'networkidle' });
 
 // Fill enough to exercise the fields that broke.
-await page.fill('#ftb-date', '2026-08-14').catch(() => {});
-await page.fill('#ftb-time', '14:30').catch(() => {});
+const when = new Date();
+when.setDate(when.getDate() + 14);
+await page.fill('#ftb-date', when.toISOString().slice(0, 10)).catch(() => {});
+await page.selectOption('#ftb-time', '2').catch(() => {});
+await page.selectOption('#ftb-time-minute', '30').catch(() => {});
+await page.getByRole('button', { name: 'PM', exact: true }).click().catch(() => {});
 await page.waitForTimeout(400);
 
 /*
@@ -38,7 +42,7 @@ await page.waitForTimeout(400);
  * A screenshot alone would not prove their absence, so assert on geometry.
  */
 const overlaps = await page.evaluate(() => {
-  const boxes = [...document.querySelectorAll('input, button, .seg-item')]
+  const boxes = [...document.querySelectorAll('input, select, button, .seg-item')]
     .map((el) => ({ el: el.id || el.className || el.tagName, r: el.getBoundingClientRect() }))
     .filter((b) => b.r.width > 0 && b.r.height > 0);
   const hits = [];
