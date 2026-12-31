@@ -95,6 +95,18 @@ const planRows = (page) => page.locator('#ftb-plan-title').locator('xpath=ancest
     `${safe} < ${standard} < ${tight}`);
   await page.getByRole('radio', { name: 'Standard' }).click();
 
+  // --- 2b. the PreCheck shortcut beside the flight ---------------------------
+  const securityRow = page.getByRole('button', { name: /^Security/ });
+  await page.getByRole('switch', { name: 'TSA PreCheck' }).first().click();
+  const pre = (await leaveBy(page).innerText()).trim();
+  check('PreCheck shortcut never makes the leave time earlier', toMinutes(pre) >= toMinutes(standard),
+    `${pre} vs ${standard}`);
+  check('PreCheck shortcut and the Security line stay in step',
+    /PreCheck/.test(await securityRow.innerText()));
+  await page.getByRole('switch', { name: 'TSA PreCheck' }).first().click();
+  check('turning PreCheck off restores the plan',
+    (await leaveBy(page).innerText()).trim() === standard && /Standard line/.test(await securityRow.innerText()));
+
   // --- 3. a setting changes the plan and its own summary ----------------------
   const bagsRow = page.getByRole('button', { name: /^Bags/ });
   check('bags row states what the plan assumes', /No checked bags/.test(await bagsRow.innerText()));

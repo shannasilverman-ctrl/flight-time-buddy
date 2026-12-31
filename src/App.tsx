@@ -32,7 +32,7 @@ import { TimeField } from '@/components/TimeField';
 import { PlanCard, PlanEmpty } from '@/components/PlanCard';
 import { TripSettings } from '@/components/TripSettings';
 import { SavedTrips } from '@/components/SavedTrips';
-import { Field } from '@/components/ui';
+import { Field, Toggle } from '@/components/ui';
 import type { ParsedItinerary } from '@/lib/itinerary';
 import { cn } from '@/lib/cn';
 
@@ -511,6 +511,20 @@ export default function App() {
                     }
                   />
                 </Field>
+
+                {/* The one trip setting common enough to sit beside the flight.
+                    Same value as the Security line below: either place edits it. */}
+                <Toggle
+                  label="TSA PreCheck"
+                  description="Shortens the security step in your plan."
+                  checked={input.travelPreferences.hasPreCheck}
+                  onChange={(v) =>
+                    update({
+                      ...input,
+                      travelPreferences: { ...input.travelPreferences, hasPreCheck: v },
+                    })
+                  }
+                />
 
                 <GmailImport onParsed={onParsed} />
                 <ItineraryPaste onParsed={onParsed} />
