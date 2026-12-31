@@ -70,7 +70,7 @@ export function PlanEmpty() {
         Your workback plan appears here
       </h2>
       <p className="mx-auto mt-1 max-w-xs text-sm text-muted-foreground">
-        Add the departure time on your ticket. We work backwards through boarding,
+        Pick your departure hour and AM or PM. We work backwards through boarding,
         security, bags and the drive to the minute you leave home.
       </p>
     </section>

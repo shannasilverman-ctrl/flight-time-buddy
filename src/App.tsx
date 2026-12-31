@@ -28,6 +28,7 @@ import { formatClock } from '@/lib/ics';
 import { AirportPicker } from '@/components/AirportPicker';
 import { ItineraryPaste } from '@/components/ItineraryPaste';
 import { GmailImport } from '@/components/GmailImport';
+import { TimeField } from '@/components/TimeField';
 import { PlanCard, PlanEmpty } from '@/components/PlanCard';
 import { TripSettings } from '@/components/TripSettings';
 import { SavedTrips } from '@/components/SavedTrips';
@@ -455,32 +456,41 @@ export default function App() {
                   </p>
                 ) : null}
 
-                {/* Stacked below sm: native date and time inputs overlap side
-                    by side on iOS, where they render wider than their track. */}
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Date" htmlFor="ftb-date">
-                    <input
-                      id="ftb-date"
-                      type="date"
-                      className="field w-full min-w-0"
-                      value={flightInfo.departureDate}
-                      onChange={(e) => setFlight({ departureDate: e.target.value })}
-                    />
-                  </Field>
-                  <Field
-                    label="Departure time"
-                    htmlFor="ftb-time"
-                    hint={flightInfo.departureTime ? undefined : 'The time on your ticket.'}
-                  >
-                    <input
-                      id="ftb-time"
-                      type="time"
-                      className="field tnum w-full min-w-0"
-                      value={flightInfo.departureTime}
-                      onChange={(e) => setFlight({ departureTime: e.target.value })}
-                    />
-                  </Field>
-                </div>
+                <Field label="Date" htmlFor="ftb-date">
+                  {/* onInput and onBlur as well as onChange: some engines only
+                      commit a typed date late, and a missed event here means
+                      a plan for the wrong day. */}
+                  <input
+                    id="ftb-date"
+                    type="date"
+                    className="field w-full min-w-0"
+                    value={flightInfo.departureDate}
+                    onChange={(e) => setFlight({ departureDate: e.target.value })}
+                    onInput={(e) => {
+                      const v = e.currentTarget.value;
+                      if (v && v !== flightInfo.departureDate) setFlight({ departureDate: v });
+                    }}
+                    onBlur={(e) => {
+                      const v = e.currentTarget.value;
+                      if (v && v !== flightInfo.departureDate) setFlight({ departureDate: v });
+                    }}
+                  />
+                </Field>
+                <Field
+                  label="Departure time"
+                  htmlFor="ftb-time"
+                  hint={
+                    flightInfo.departureTime
+                      ? undefined
+                      : 'Pick the hour and AM or PM from your ticket. Your plan appears right away.'
+                  }
+                >
+                  <TimeField
+                    id="ftb-time"
+                    value={flightInfo.departureTime}
+                    onChange={(v) => setFlight({ departureTime: v })}
+                  />
+                </Field>
 
                 <Field label="Departure airport (optional)">
                   <AirportPicker
